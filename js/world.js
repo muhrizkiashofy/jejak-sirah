@@ -84,7 +84,7 @@ window.Sirah = window.Sirah || {};
 
       /* Solid cylinder/box colliders for strict camera ray-march collision */
       const camColliders = [
-        { type: "box", x: -10, z: 32, hx: 3.1, hz: 3.1, minY: 0, maxY: 6.4 },    // Ka'bah cube
+        { type: "cyl", x: -10, z: 32, r: 4.2, minY: 0, maxY: 6 },               // Ka'bah masa Quraisy (diputar 45°)
         { type: "box", x: 12, z: 42, hx: 3.8, hz: 3.2, minY: 0, maxY: 4.5 },     // Maulid house
         { type: "box", x: -36, z: 46, hx: 3.9, hz: 3.2, minY: 0, maxY: 4.6 },    // Darul Arqam
         { type: "box", x: -4, z: -72, hx: 6.2, hz: 3.2, minY: 0, maxY: 6.6 },    // Kota Bushra gate
@@ -284,18 +284,159 @@ window.Sirah = window.Sirah || {};
         const wood = [0.38, 0.24, 0.14], flame = [1.0, 0.78, 0.32];
         SHX = byId("kabah").x - OLD.kabah[0]; SHZ = byId("kabah").z - OLD.kabah[1];
 
-        // 1. Ka'bah & Masjidil Haram (-10, 32)
+        // 1. Ka'bah & Sekitarnya — Masa Quraisy (±605 M) sebelum Masjidil Haram
         let gy = getGroundY(-10, 32);
-        mb.box(-10, gy + 0.08, 32, 18.0, 0.22, 18.0, white, 1.0);
-        mb.box(-10, gy + 2.85, 32, 5.4, 5.5, 5.4, black, 0);
-        mb.box(-10, gy + 4.3, 32, 5.55, 0.6, 5.55, gold, 1.0);
-        mb.box(-10, gy + 1.8, 34.74, 0.9, 1.8, 0.12, gold, 1.0);
-        mb.box(-5.2, gy + 0.8, 34.5, 0.8, 1.2, 0.8, gold, 1.0);
-        [[-18,-8],[-2,-8],[-18,8],[-2,8]].forEach(([ox, oz]) => {
-          mb.cyl(ox, gy + 0.2, 32 + oz, 0.40, 0.34, 3.8, 7, adobe, 6.0);
-          mb.ellipsoid(ox, gy + 4.15, 32 + oz, 0.30, 0.34, 0.30, 7, 4, flame, 2.0);
+        const qStone = [0.54, 0.48, 0.42];
+        const qStoneDark = [0.45, 0.39, 0.34];
+        const qBeam = [0.31, 0.20, 0.12];
+        const qRed = [0.50, 0.14, 0.13];
+        const qCream = [0.92, 0.86, 0.74];
+        const qSilver = [0.78, 0.80, 0.82];
+        const qSand = [0.74, 0.60, 0.43];
+        const qGravel = [0.58, 0.49, 0.39];
+
+        // Helper bidang dinding putar & kotak putar (quad/tri saja, ringan WebGL1)
+        const wallBand = (p0, p1, y0, y1, n, off, col, mat) => {
+          const ax = p0[0] + n[0] * off, az = p0[1] + n[2] * off;
+          const bx = p1[0] + n[0] * off, bz = p1[1] + n[2] * off;
+          mb.quad([ax, y0, az], [bx, y0, bz], [bx, y1, bz], [ax, y1, az], n, col, mat);
+        };
+        const rotBox = (cx, y0, cz, sx, sy, sz, yaw, col, mat) => {
+          const c = Math.cos(yaw), s = Math.sin(yaw), hx = sx * 0.5, hz = sz * 0.5, y1 = y0 + sy;
+          const pt = (lx, lz, y) => [cx + lx * c - lz * s, y, cz + lx * s + lz * c];
+          const nrm = (nx, nz) => [nx * c - nz * s, 0, nx * s + nz * c];
+          const b0 = pt(-hx, -hz, y0), b1 = pt(hx, -hz, y0), b2 = pt(hx, hz, y0), b3 = pt(-hx, hz, y0);
+          const t0 = pt(-hx, -hz, y1), t1 = pt(hx, -hz, y1), t2 = pt(hx, hz, y1), t3 = pt(-hx, hz, y1);
+          mb.quad(t0, t1, t2, t3, [0, 1, 0], col, mat);
+          mb.quad(b0, b1, t1, t0, nrm(0, -1), col, mat);
+          mb.quad(b1, b2, t2, t1, nrm(1, 0), col, mat);
+          mb.quad(b2, b3, t3, t2, nrm(0, 1), col, mat);
+          mb.quad(b3, b0, t0, t3, nrm(-1, 0), col, mat);
+        };
+
+        // Halaman pasir & kerikil (tanpa lantai marmer putih & tanpa tiang obor)
+        mb.ellipsoid(-10, gy + 0.03, 32, 13.5, 0.05, 13.5, 16, 3, qSand, 0);
+        for (let i = 0; i < 14; i++) {
+          const ang = i * 2.399 + 0.3, rad = 5.4 + (i % 4) * 1.9;
+          const px = -10 + Math.cos(ang) * rad, pz = 32 + Math.sin(ang) * rad;
+          mb.ellipsoid(px, getGroundY(px, pz) + 0.05, pz, 0.22 + (i % 3) * 0.07, 0.07, 0.18 + (i % 2) * 0.08, 6, 3, qGravel, 0);
+        }
+
+        // Sudut Ka'bah diputar 45° menghadap mata angin (tinggi total 5.2)
+        const kE = [-5.8, 32.4], kN = [-10.4, 27.8], kW = [-14.2, 31.6], kS = [-9.6, 36.2];
+        const kWalls = [
+          [kE, kN, [0.7071, 0, -0.7071]],   // Timur Laut (dinding pintu)
+          [kN, kW, [-0.7071, 0, -0.7071]],  // Barat Laut (sisi Hijr & Mizab)
+          [kW, kS, [-0.7071, 0, 0.7071]],   // Barat Daya
+          [kS, kE, [0.7071, 0, 0.7071]]     // Tenggara
+        ];
+
+        // 16 lapis batu berselang 15 lapis kayu tipis (16 * 0.25 + 15 * 0.08 = 5.20)
+        let wy = gy;
+        for (let i = 0; i < 16; i++) {
+          const hStone = 0.25;
+          const cStone = i % 2 === 0 ? qStone : qStoneDark;
+          kWalls.forEach(([a, b, n]) => wallBand(a, b, wy, wy + hStone, n, 0, cStone, 6.0));
+          wy += hStone;
+          if (i < 15) {
+            const hBeam = 0.08;
+            kWalls.forEach(([a, b, n]) => wallBand(a, b, wy, wy + hBeam, n, 0.03, qBeam, 0));
+            wy += hBeam;
+          }
+        }
+
+        // Atap datar & bibir atap sedikit menonjol
+        const kTop = gy + 5.2;
+        mb.quad([kE[0], kTop, kE[1]], [kN[0], kTop, kN[1]], [kW[0], kTop, kW[1]], [kS[0], kTop, kS[1]], [0, 1, 0], qStoneDark, 6.0);
+        const kLip = (p, d) => [p[0] + (p[0] + 10) * d, p[1] + (p[1] - 32) * d];
+        const lE = kLip(kE, 0.05), lN = kLip(kN, 0.05), lW = kLip(kW, 0.05), lS = kLip(kS, 0.05);
+        [
+          [lE, lN, [0.7071, 0, -0.7071]],
+          [lN, lW, [-0.7071, 0, -0.7071]],
+          [lW, lS, [-0.7071, 0, 0.7071]],
+          [lS, lE, [0.7071, 0, 0.7071]]
+        ].forEach(([a, b, n]) => wallBand(a, b, kTop - 0.04, kTop + 0.18, n, 0, qStoneDark, 6.0));
+        mb.quad([lE[0], kTop + 0.18, lE[1]], [lN[0], kTop + 0.18, lN[1]], [lW[0], kTop + 0.18, lW[1]], [lS[0], kTop + 0.18, lS[1]], [0, 1, 0], qStone, 6.0);
+
+        // Kain penutup bagian atas dinding (bergaris merah tua & krem)
+        const clothStripes = [
+          [4.02, 4.30, qRed],
+          [4.30, 4.48, qCream],
+          [4.48, 4.78, qRed],
+          [4.78, 4.94, qCream],
+          [4.94, 5.14, qRed]
+        ];
+        kWalls.forEach(([a, b, n]) => {
+          clothStripes.forEach(([y0, y1, col]) => wallBand(a, b, gy + y0, gy + y1, n, 0.08, col, 0));
         });
-        addProps(mb, -17.2, 38.0);
+
+        // Hajar Aswad di sudut Timur (-5.8, 32.4), tinggi ±0.9, hitam berbingkai perak
+        mb.ellipsoid(-5.70, gy + 0.92, 32.4, 0.24, 0.34, 0.24, 9, 6, qSilver, 1.0);
+        mb.ellipsoid(-5.58, gy + 0.92, 32.4, 0.15, 0.24, 0.15, 9, 6, black, 0);
+
+        // Pintu kayu di dinding timur laut dekat sudut Timur (-7.2, 31.0), ambang bawah ±1.2
+        const dA = [-6.65, 31.55], dB = [-7.75, 30.45], dN = [0.7071, 0, -0.7071];
+        wallBand([-6.54, 31.66], [-7.86, 30.34], gy + 1.12, gy + 3.06, dN, 0.055, qBeam, 0); // kusen kayu
+        wallBand(dA, dB, gy + 1.20, gy + 2.96, dN, 0.085, wood, 0);                           // daun pintu
+        mb.ellipsoid(-7.05 + dN[0] * 0.12, gy + 1.95, 31.15 + dN[2] * 0.12, 0.07, 0.07, 0.07, 6, 4, gold, 1.0); // pegangan
+
+        // Hijr Ismail: tembok batu rendah setengah lingkaran di luar dinding barat laut (pusat -12.3, 29.7, r ±3.5)
+        const hCx = -12.3, hCz = 29.7, hR = 3.5, hSeg = 14, hStart = -Math.PI * 0.75 - 1.24, hEnd = -Math.PI * 0.75 + 1.24;
+        for (let i = 0; i < hSeg; i++) {
+          const a0 = hStart + (hEnd - hStart) * (i / hSeg);
+          const a1 = hStart + (hEnd - hStart) * ((i + 1) / hSeg);
+          const am = (a0 + a1) * 0.5;
+          const x0 = hCx + Math.cos(a0) * hR, z0 = hCz + Math.sin(a0) * hR;
+          const x1 = hCx + Math.cos(a1) * hR, z1 = hCz + Math.sin(a1) * hR;
+          const hY = getGroundY((x0 + x1) * 0.5, (z0 + z1) * 0.5);
+          const mx = (x0 + x1) * 0.5, mz = (z0 + z1) * 0.5;
+          const sLen = Math.hypot(x1 - x0, z1 - z0) + 0.06;
+          rotBox(mx, hY, mz, sLen, 1.10, 0.44, -am + Math.PI * 0.5, qStone, 6.0);
+          rotBox(mx, hY + 1.10, mz, sLen + 0.03, 0.12, 0.50, -am + Math.PI * 0.5, qStoneDark, 6.0);
+        }
+
+        // Mizab: talang emas kecil dari atap barat laut mengarah ke Hijr Ismail
+        mb.tube([-12.15, kTop - 0.02, 29.85], [-13.10, kTop - 0.16, 28.90], 0.11, 0.09, gold, 1.0);
+
+        // Maqam Ibrahim: batu kecil di (-5.1, 28.9)
+        const gyMaq = getGroundY(-5.1, 28.9);
+        rotBox(-5.1, gyMaq, 28.9, 0.96, 0.24, 0.84, Math.PI * 0.25, qStoneDark, 6.0);
+        mb.ellipsoid(-5.1, gyMaq + 0.52, 28.9, 0.34, 0.32, 0.30, 8, 5, [0.76, 0.67, 0.54], 6.0);
+
+        // Sumur Zamzam di (-3.5, 37): bibir batu, air, tiang kayu, tali, timba kulit
+        const zx = -3.5, zz = 37.0, gyZ = getGroundY(zx, zz);
+        mb.cyl(zx, gyZ, zz, 1.05, 0.98, 0.86, 12, qStone, 6.0);
+        mb.cyl(zx, gyZ + 0.86, zz, 1.06, 1.04, 0.12, 12, qStoneDark, 6.0);
+        mb.ellipsoid(zx, gyZ + 0.72, zz, 0.82, 0.08, 0.82, 10, 3, [0.15, 0.39, 0.49], 4.0);
+        mb.cyl(zx - 0.92, gyZ + 0.82, zz, 0.06, 0.055, 1.75, 6, wood, 0);
+        mb.cyl(zx + 0.92, gyZ + 0.82, zz, 0.06, 0.055, 1.75, 6, wood, 0);
+        mb.tube([zx - 1.00, gyZ + 2.52, zz], [zx + 1.00, gyZ + 2.52, zz], 0.055, 0.055, wood, 0);
+        mb.cyl(zx, gyZ + 1.24, zz, 0.018, 0.018, 1.28, 5, [0.68, 0.56, 0.38], 0); // tali
+        mb.cyl(zx, gyZ + 0.96, zz, 0.18, 0.22, 0.30, 8, [0.34, 0.21, 0.12], 0);    // timba kulit
+
+        // Rumah batu & tanah liat beratap datar melingkar (radius 17–22, >= 4 lorong lebar)
+        const houses = [
+          [-23.8, 18.2, 7.6, 3.6, 4.6,  Math.PI * 0.25, adobeDark], // Darun Nadwah (barat laut, balai lebih besar)
+          [-16.2, 13.8, 4.4, 2.7, 3.4,  0.32, adobe],               // Utara-Barat
+          [ -2.2, 13.6, 4.8, 2.8, 3.6, -0.30, ochre],               // Utara-Timur (lorong utara terbuka)
+          [  6.8, 22.4, 4.2, 2.6, 3.5, -1.05, adobe],               // Timur-Utara (lorong ke Hira terbuka)
+          [  9.2, 34.8, 4.6, 2.9, 3.6, -1.62, adobeDark],           // Timur (lorong ke Maulid terbuka)
+          [  2.8, 46.8, 4.2, 2.6, 3.4, -2.18, adobe],               // Tenggara
+          [-16.4, 51.2, 4.8, 2.9, 3.6,  2.82, ochre],               // Selatan-Barat (lorong ke Tsur terbuka)
+          [-26.2, 45.2, 4.4, 2.7, 3.5,  2.35, adobe],               // Barat-Selatan (lorong ke Darul Arqam terbuka)
+          [-29.2, 31.4, 4.8, 2.8, 3.6,  1.58, adobeDark],           // Barat
+          [-28.0, 24.4, 4.0, 2.5, 3.2,  1.20, adobe]                // Barat-Utara
+        ];
+        houses.forEach(([hx, hz, sx, sy, sz, yaw, col], idx) => {
+          const hy = getGroundY(hx, hz);
+          rotBox(hx, hy, hz, sx, sy, sz, yaw, col, 6.0);
+          rotBox(hx, hy + sy, hz, sx + 0.34, 0.24, sz + 0.34, yaw, adobeDark, 6.0);
+          // Pintu kayu menghadap ke arah Ka'bah
+          const toX = -10 - hx, toZ = 32 - hz, tl = Math.hypot(toX, toZ) || 1;
+          const dx = hx + (toX / tl) * (sz * 0.50 + 0.04);
+          const dz = hz + (toZ / tl) * (sz * 0.50 + 0.04);
+          rotBox(dx, hy, dz, idx === 0 ? 1.55 : 0.96, idx === 0 ? 2.15 : 1.72, 0.14, yaw, wood, 0);
+        });
         SHX = byId("maulid").x - OLD.maulid[0]; SHZ = byId("maulid").z - OLD.maulid[1];
 
         // 2. Maulid Nabi (Rumah Bani Hasyim: 12, 42)
