@@ -9,6 +9,8 @@
 <body>
   <!-- z-index 1: WebGL1 Canvas -->
   <canvas id="worldCanvas"></canvas>
+  <!-- z-index 2: Three.js Character GLB Overlay -->
+  <canvas id="charCanvas" style="position:fixed;inset:0;width:100%;height:100%;z-index:2;pointer-events:none;"></canvas>
 
   <!-- z-index 5: Safe-Zone Clamped 3D Labels -->
   <div id="labelsLayer"></div>
@@ -278,6 +280,7 @@
   <script src="js/audio.js"></script>
   <script src="js/world.js"></script>
   <script src="js/net.js"></script>
+  <script type="module" src="js/char3d.js"></script>
   <script src="js/main.js"></script>
 </body>
 </html>

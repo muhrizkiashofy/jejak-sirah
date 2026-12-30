@@ -641,16 +641,32 @@ window.Sirah = window.Sirah || {};
         drawCar(CARAVAN_1, state.time * 2 / LEN1);
         if (isNormal) drawCar(CARAVAN_2, state.time * 2 / LEN2 + 0.45);
 
-        // Mountable Camel + Santri Player
+        // Mountable Camel + Santri Player (GLB Three.js Overlay)
+        const glbReady = window.SirahChar && window.SirahChar.isReady();
+        const gPlayer = player.moving
+          ? (state.mounted ? (Math.hypot(player.vx, player.vz) > 4 ? 1.3 : 1) : (Math.hypot(player.vx, player.vz) > 2.4 ? 1.25 : 0.85))
+          : 0;
+
         if (state.mounted) {
-          const g = player.moving ? (Math.hypot(player.vx, player.vz) > 4 ? 1.3 : 1) : 0;
           mountCamel.x = player.x; mountCamel.z = player.z; mountCamel.y = player.y; mountCamel.yaw = player.facing;
-          drawCamelWithLegs(mountCamel.x, mountCamel.y, mountCamel.z, mountCamel.yaw, player.walk, g);
-          drawHuman(state.outfit, player.x, player.y + 2.38 + Math.abs(Math.sin(player.walk)) * 0.07 * g, player.z, player.facing, player.walk, g, true, state.time);
+          drawCamelWithLegs(mountCamel.x, mountCamel.y, mountCamel.z, mountCamel.yaw, player.walk, gPlayer);
+          if (!glbReady) drawHuman(state.outfit, player.x, player.y + 2.38 + Math.abs(Math.sin(player.walk)) * 0.07 * gPlayer, player.z, player.facing, player.walk, gPlayer, true, state.time);
         } else {
           if (isVisible(mountCamel.x, mountCamel.z, cullDist, fnx, fnz)) drawCamelWithLegs(mountCamel.x, mountCamel.y, mountCamel.z, mountCamel.yaw, 0, 0);
-          const g = player.moving ? (Math.hypot(player.vx, player.vz) > 2.4 ? 1.25 : 0.85) : 0;
-          drawHuman(state.outfit, player.x, player.y, player.z, player.facing, player.walk, g, false, state.time);
+          if (!glbReady) drawHuman(state.outfit, player.x, player.y, player.z, player.facing, player.walk, gPlayer, false, state.time);
+        }
+
+        if (window.SirahChar) {
+          window.SirahChar.sync({
+            cam,
+            player,
+            mounted: state.mounted,
+            walkPhase: player.walk,
+            gait: gPlayer,
+            time: state.time,
+            isNight: th.isNight > 0.5,
+            visible: state.mode !== "start"
+          });
         }
 
         // Scrolls
