@@ -1,5 +1,6 @@
 import * as THREE from "https://unpkg.com/three@0.160.0/build/three.module.js";
 import { GLTFLoader } from "https://unpkg.com/three@0.160.0/examples/jsm/loaders/GLTFLoader.js";
+import * as SkeletonUtils from "https://unpkg.com/three@0.160.0/examples/jsm/utils/SkeletonUtils.js";
 
 const canvas = document.getElementById("charCanvas");
 const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
@@ -15,7 +16,8 @@ const hemi = new THREE.HemisphereLight(0xfff4e0, 0x70583c, 0.75);
 const sun = new THREE.DirectionalLight(0xfff0d4, 0.95);
 sun.position.set(12, 22, 10);
 const root = new THREE.Group();
-scene.add(hemi, sun, root);
+const npcGroup = new THREE.Group();
+scene.add(hemi, sun, root, npcGroup);
 
 function resize() {
   const w = window.innerWidth, h = Math.max(1, window.innerHeight);
@@ -34,6 +36,53 @@ const MOUNT_TIME = 3.2;             // lama naik/turun dalam detik
 const REIN = [0.13, 0.22, 0.42];
 const act = {};
 const bones = {};
+let baseModel = null, baseScale = 1, baseOffsetY = 0, baseIdleClip = null;
+const npcPool = [];
+const NPC_TINTS = [0xffffff, 0xf2e4cc, 0xdce4d8, 0xe8d6c8, 0xd4dbe4, 0xf0dfb8];
+
+function getNpcEntry(i) {
+  let entry = npcPool[i];
+  if (!entry) {
+    const clone = SkeletonUtils.clone(baseModel);
+    clone.scale.setScalar(baseScale);
+    clone.position.y = baseOffsetY;
+    const holder = new THREE.Group();
+    holder.add(clone);
+    const tint = new THREE.Color(NPC_TINTS[i % NPC_TINTS.length]);
+    clone.traverse((o) => {
+      if (o.isMesh) {
+        o.frustumCulled = false;
+        if (o.material) {
+          o.material = Array.isArray(o.material)
+            ? o.material.map((m) => { const c = m.clone(); if (c.color) c.color.multiply(tint); return c; })
+            : (() => { const c = o.material.clone(); if (c.color) c.color.multiply(tint); return c; })();
+        }
+      }
+    });
+    const npcMixer = baseIdleClip ? new THREE.AnimationMixer(clone) : null;
+    if (npcMixer && baseIdleClip) {
+      const action = npcMixer.clipAction(baseIdleClip);
+      action.time = (i * 0.73) % Math.max(0.1, baseIdleClip.duration);
+      action.play();
+    }
+    npcGroup.add(holder);
+    entry = npcPool[i] = { holder, mixer: npcMixer };
+  }
+  return entry;
+}
+
+function syncNpcs(list, dt) {
+  if (!ready || !baseModel) return;
+  for (let i = 0; i < list.length; i++) {
+    const n = list[i];
+    const entry = getNpcEntry(i);
+    entry.holder.visible = true;
+    entry.holder.position.set(n.x, n.y, n.z);
+    entry.holder.rotation.y = n.yaw;
+    if (entry.mixer) entry.mixer.update(dt);
+  }
+  for (let i = list.length; i < npcPool.length; i++) npcPool[i].holder.visible = false;
+}
 
 new GLTFLoader().load("./caracter/karakter_arab.glb", (gltf) => {
   const model = gltf.scene;
@@ -42,6 +91,13 @@ new GLTFLoader().load("./caracter/karakter_arab.glb", (gltf) => {
   const scale = 1.85 / (box.max.y - box.min.y);
   model.scale.multiplyScalar(scale);
   model.position.y = -box.min.y * scale + 0.06;
+
+  baseModel = SkeletonUtils.clone(model);
+  baseModel.scale.set(1, 1, 1);
+  baseModel.position.set(0, 0, 0);
+  baseScale = scale;
+  baseOffsetY = -box.min.y * scale + 0.06;
+  baseIdleClip = gltf.animations.find((c) => /idle/i.test(c.name)) || gltf.animations[0] || null;
 
   model.traverse((o) => {
     if (o.isMesh) o.frustumCulled = false;
@@ -216,7 +272,7 @@ window.SirahChar = {
   isReady: () => ready,
   kneel: () => kneelAt(m || 0),
   busy: () => ready && m !== null && m !== wantM,
-  sync({ cam, occluders = [], player, mounted, walkPhase, gait, time, isNight, visible, getGroundY }) {
+  sync({ cam, occluders = [], npcs = [], player, mounted, walkPhase, gait, time, isNight, visible, getGroundY }) {
     canvas.style.opacity = visible ? "1" : "0";
     if (!visible) return;
     syncOccluders(occluders);
@@ -228,6 +284,7 @@ window.SirahChar = {
 
     const dt = Math.min(0.05, Math.max(0, time - lastT));
     lastT = time;
+    syncNpcs(npcs, dt);
 
     if (ready) {
       wantM = mounted ? 1 : 0;

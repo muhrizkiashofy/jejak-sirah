@@ -768,10 +768,14 @@ window.Sirah = window.Sirah || {};
         }
 
         // NPCs
+        const visibleNpcs = [];
         for (let i = 0; i < MATERI.npcs.length; i++) {
           const n = MATERI.npcs[i];
           if (isVisible(n.x, n.z, cullDist, fnx, fnz)) {
-            drawHuman(n.outfit, n.x, getGroundY(n.x, n.z), n.z, Math.atan2(player.x - n.x, player.z - n.z), 0, 0, false, state.time + i * 1.7);
+            const ny = getRenderGroundY(n.x, n.z);
+            const nyaw = Math.atan2(player.x - n.x, player.z - n.z);
+            if (glbReady) visibleNpcs.push({ x: n.x, y: ny, z: n.z, yaw: nyaw, idx: i });
+            else drawHuman(n.outfit, n.x, ny, n.z, nyaw, 0, 0, false, state.time + i * 1.7);
           }
         }
 
@@ -870,6 +874,7 @@ window.Sirah = window.Sirah || {};
           window.SirahChar.sync({
             cam,
             occluders,
+            npcs: visibleNpcs,
             player,
             mounted: state.mounted,
             walkPhase: player.walk,
