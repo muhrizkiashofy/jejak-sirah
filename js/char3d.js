@@ -26,7 +26,10 @@ function resize() {
 window.addEventListener("resize", resize);
 resize();
 
-let ready = false, mixer = null, g = 0, lastT = 0;
+let ready = false, mixer = null, g = 0, lastT = 0, hipH = 1;
+let m = null, seatX = 0, seatZ = 0; // m: 0 = di tanah, 1 = di pelana
+const SEAT_Y = 2.60;                // dudukan pelana (2.48) + tebal paha
+const MOUNT_TIME = 0.9;             // lama naik/turun dalam detik
 const act = {};
 const bones = {};
 
@@ -49,21 +52,35 @@ new GLTFLoader().load("./caracter/karakter_arab.glb", (gltf) => {
     act[clip.name].play();
   }
   root.add(model);
+  root.updateMatrixWorld(true);
+  hipH = bones.Hips.bone.getWorldPosition(new THREE.Vector3()).y;
   ready = true;
 }, undefined, (err) => console.error("[SirahChar] Gagal memuat karakter:", err));
 
-// Pose duduk: putar tulang pada sumbu kiri-kanan badan, dihitung dari pose dasar
-const axis = new THREE.Vector3(), parentQ = new THREE.Quaternion(), delta = new THREE.Quaternion();
-function bend(name, angle) {
-  const b = bones[name];
-  if (!b) return;
-  b.bone.quaternion.copy(b.rest);
+// Pose duduk: putar tulang terhadap sumbu badan, dicampur sebesar k (0..1)
+const axis = new THREE.Vector3(), parentQ = new THREE.Quaternion(), delta = new THREE.Quaternion(), target = new THREE.Quaternion();
+function turn(b, ax, ay, az, angle) {
   b.bone.parent.updateWorldMatrix(true, false);
   b.bone.parent.getWorldQuaternion(parentQ);
-  axis.set(-1, 0, 0).applyQuaternion(root.quaternion).applyQuaternion(parentQ.invert()).normalize();
+  axis.set(ax, ay, az).applyQuaternion(root.quaternion).applyQuaternion(parentQ.invert()).normalize();
   b.bone.quaternion.premultiply(delta.setFromAxisAngle(axis, angle));
 }
-const SIT = [["LeftUpLeg", 1.25], ["RightUpLeg", 1.25], ["LeftLeg", -1.3], ["RightLeg", -1.3]];
+// [tulang, tekuk ke depan, buka ke samping]
+const SIT = [["LeftUpLeg", 1.3, 0.55], ["RightUpLeg", 1.3, -0.55], ["LeftLeg", -1.35, 0], ["RightLeg", -1.35, 0]];
+function sitPose(k) {
+  const saved = [];
+  for (const [name, fwd, side] of SIT) {
+    const b = bones[name];
+    if (!b) continue;
+    saved.push([b.bone, b.bone.quaternion.clone()]);
+    b.bone.quaternion.copy(b.rest);
+    turn(b, -1, 0, 0, fwd);
+    if (side) turn(b, 0, 0, 1, side);
+    target.copy(b.bone.quaternion);
+    b.bone.quaternion.copy(saved[saved.length - 1][1]).slerp(target, k);
+  }
+  return saved;
+}
 
 window.SirahChar = {
   isReady: () => ready,
@@ -80,8 +97,21 @@ window.SirahChar = {
     lastT = time;
 
     if (ready) {
-      const mountY = mounted ? 2.32 + Math.abs(Math.sin(walkPhase)) * 0.06 * gait : 0;
-      root.position.set(player.x, player.y + mountY, player.z);
+      if (m === null) m = mounted ? 1 : 0;
+      m = Math.min(1, Math.max(0, m + (mounted ? dt : -dt) / MOUNT_TIME));
+      if (mounted) { seatX = player.x; seatZ = player.z; }
+      const k = m * m * (3 - 2 * m); // halus di awal dan akhir
+
+      // Titik di tanah: saat naik dari sisi unta, saat turun di posisi pemain
+      const groundX = mounted ? player.x + Math.cos(player.facing) * 1.3 : player.x;
+      const groundZ = mounted ? player.z - Math.sin(player.facing) * 1.3 : player.z;
+      const camelBob = Math.abs(Math.sin(walkPhase)) * 0.07 * (mounted ? gait : 0);
+      const seatY = player.y + SEAT_Y - hipH + camelBob;
+      root.position.set(
+        groundX + (seatX - groundX) * k,
+        player.y + (seatY - player.y) * k + Math.sin(Math.PI * m) * 0.55,
+        groundZ + (seatZ - groundZ) * k
+      );
       root.rotation.y = player.facing;
 
       // Campuran halus: diam -> jalan -> lari
@@ -100,12 +130,11 @@ window.SirahChar = {
       }
       mixer.update(dt);
 
-      if (mounted) {
-        const saved = SIT.map(([n]) => bones[n] && bones[n].bone.quaternion.clone());
+      if (k > 0) {
         root.updateMatrixWorld(true);
-        SIT.forEach(([n, a]) => bend(n, a));
+        const saved = sitPose(k);
         renderer.render(scene, camera);
-        SIT.forEach(([n], i) => saved[i] && bones[n].bone.quaternion.copy(saved[i]));
+        for (const [bone, q] of saved) bone.quaternion.copy(q);
         return;
       }
     }
