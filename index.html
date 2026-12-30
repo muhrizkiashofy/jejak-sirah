@@ -109,16 +109,30 @@
 
   <!-- z-index 60: Start Screen -->
   <div id="startScreen">
-    <div class="start-arab">السِّيرَةُ النَّبَوِيَّةُ</div>
-    <h1 class="start-title">Jejak Sirah</h1>
-    <div class="start-sub">Museum Virtual &amp; Rihlah 3D — 100% Offline</div>
-    <div class="quality-toggle" role="group" aria-label="Pilih Kualitas Grafis">
-      <button type="button" class="q-btn" id="btnStartRingan">Ringan</button>
-      <button type="button" class="q-btn" id="btnStartNormal">Normal</button>
+    <div class="start-card">
+      <div class="start-badge">
+        <span class="badge-dot"></span>
+        <span>Museum Virtual &amp; Rihlah 3D</span>
+      </div>
+      <div class="start-arab">السِّيرَةُ النَّبَوِيَّةُ</div>
+      <h1 class="start-title">Jejak Sirah</h1>
+      <div class="start-divider" aria-hidden="true"><span></span><i>✦</i><span></span></div>
+      <div class="start-sub">Ensiklopedia Interaktif — 100% Offline</div>
+
+      <div class="start-controls">
+        <div class="quality-toggle" role="group" aria-label="Pilih Kualitas Grafis">
+          <button type="button" class="q-btn" id="btnStartRingan">Ringan</button>
+          <button type="button" class="q-btn" id="btnStartNormal">Normal</button>
+        </div>
+        <div id="startSaveInfo" class="start-save hidden"></div>
+        <button type="button" class="start-cta" id="btnStart">
+          <span>Mulai Jelajah</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+        </button>
+      </div>
+
+      <div class="start-hint">Geser putar 360° · Double-tap reset kamera · Klik Radar untuk Atlas</div>
     </div>
-    <div id="startSaveInfo" class="start-save hidden"></div>
-    <button type="button" class="start-cta" id="btnStart">Mulai Jelajah</button>
-    <div class="start-hint">Geser layar putar 360° · Double-tap reset kamera · Klik Radar untuk Peta Atlas</div>
   </div>
 
   <!-- z-index 50: Monument Museum Modal -->
