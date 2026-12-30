@@ -1406,11 +1406,177 @@ window.Sirah = window.Sirah || {};
       }
 
       function setQuality(q) {
+        AudioEngine.unlock();
+        AudioEngine.tap();
         state.quality = q;
         if (q === "ringan") { footprints.length = 0; dust.length = 0; }
         persistSave(); updateQualityUI(); resize();
         showToast(`Mode Grafis: ${q === "normal" ? "Normal" : "Ringan (Hemat GPU)"}`);
       }
+===END
+
+<<<FILE: js/main.js
+<<<FIND
+      function closeModal(id) {
+        document.getElementById(id).classList.add("hidden");
+        try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
+        state.speaking = false;
+        state.confirmReset = false;
+        state.mode = "play";
+      }
+===REPLACE
+      function closeModal(id) {
+        document.getElementById(id).classList.add("hidden");
+        try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
+        state.speaking = false;
+        state.confirmReset = false;
+        if (state.returnToStart) {
+          state.returnToStart = false;
+          state.mode = "start";
+          document.getElementById("startScreen").classList.remove("hidden");
+          document.getElementById("hudLayer").classList.add("hidden");
+        } else {
+          state.mode = "play";
+        }
+      }
+===END
+
+<<<FILE: js/main.js
+<<<FIND
+      document.getElementById("btnStartRingan").addEventListener("click", () => setQuality("ringan"));
+      document.getElementById("btnStartNormal").addEventListener("click", () => setQuality("normal"));
+      const btnStartAtlas = document.getElementById("btnStartAtlas");
+      if (btnStartAtlas) btnStartAtlas.addEventListener("click", () => {
+        document.getElementById("startScreen").classList.add("hidden");
+        document.getElementById("hudLayer").classList.remove("hidden");
+        state.mode = "play";
+        resize(); updateHUD(); applyTheme(); updateQualityUI();
+        openModal("atlasModal");
+      });
+      const btnStartGuide = document.getElementById("btnStartGuide");
+      if (btnStartGuide) btnStartGuide.addEventListener("click", () => {
+        showToast("WASD / Joystick untuk jalan · Geser layar 360° · Klik Periksa/Bicara di dekat objek.");
+      });
+      document.getElementById("btnStart").addEventListener("click", () => {
+        AudioEngine.unlock();
+        state.mode = "play";
+        document.getElementById("startScreen").classList.add("hidden");
+        document.getElementById("hudLayer").classList.remove("hidden");
+        resize(); updateHUD(); applyTheme(); updateQualityUI();
+        showToast("Selamat datang di Makkah Al-Mukarramah");
+        const dock = document.getElementById("iconDock");
+        dock.classList.add("show-tips");
+        setTimeout(() => dock.classList.remove("show-tips"), 4200);
+      });
+===REPLACE
+      // Auto-start backsound halus di halaman awal saat interaksi pertama
+      const unlockStartBgm = () => {
+        try { AudioEngine.unlock(); } catch (e) {}
+      };
+      document.getElementById("startScreen").addEventListener("pointerdown", unlockStartBgm, { once: true });
+      window.addEventListener("keydown", unlockStartBgm, { once: true });
+
+      function syncStartMenuUI() {
+        const lbl = document.getElementById("btnStartLabel");
+        const resetBtn = document.getElementById("btnStartReset");
+        if (lbl) lbl.textContent = state.hasStarted ? "Lanjut Jelajah" : "Mulai Jelajah";
+        if (resetBtn) resetBtn.classList.toggle("hidden", !state.hasStarted);
+      }
+
+      function enterGameFromStart() {
+        state.returnToStart = false;
+        state.hasStarted = true;
+        AudioEngine.unlock();
+        AudioEngine.tap();
+        state.mode = "play";
+        document.getElementById("startScreen").classList.add("hidden");
+        document.getElementById("hudLayer").classList.remove("hidden");
+        resize(); updateHUD(); applyTheme(); updateQualityUI();
+      }
+
+      document.getElementById("btnStartRingan").addEventListener("click", () => setQuality("ringan"));
+      document.getElementById("btnStartNormal").addEventListener("click", () => setQuality("normal"));
+      const btnStartAtlas = document.getElementById("btnStartAtlas");
+      if (btnStartAtlas) btnStartAtlas.addEventListener("click", () => {
+        AudioEngine.unlock();
+        state.returnToStart = true;
+        document.getElementById("startScreen").classList.add("hidden");
+        openModal("atlasModal");
+      });
+      const btnStartGuide = document.getElementById("btnStartGuide");
+      if (btnStartGuide) btnStartGuide.addEventListener("click", () => {
+        AudioEngine.unlock();
+        state.returnToStart = true;
+        document.getElementById("startScreen").classList.add("hidden");
+        openModal("guideModal");
+      });
+      const btnCloseGuide = document.getElementById("btnCloseGuide");
+      if (btnCloseGuide) btnCloseGuide.addEventListener("click", () => closeModal("guideModal"));
+      const btnDoneGuide = document.getElementById("btnDoneGuide");
+      if (btnDoneGuide) btnDoneGuide.addEventListener("click", () => closeModal("guideModal"));
+
+      const btnStartReset = document.getElementById("btnStartReset");
+      if (btnStartReset) btnStartReset.addEventListener("click", () => {
+        AudioEngine.unlock();
+        AudioEngine.tap();
+        if (!window.confirm("Reset seluruh stempel, fragmen, dan jarak tempuh?")) return;
+        state.stamped.fill(false);
+        state.talked.fill(false);
+        state.scrolls.forEach(s => { s.got = false; });
+        state.distance = 0;
+        state.pin = null;
+        state.autoWalk = null;
+        state.mounted = false;
+        player.x = 0; player.z = 12; player.y = getGroundY(0, 12); player.facing = Math.PI;
+        mountCamel.x = 5.2; mountCamel.z = 10; mountCamel.y = getGroundY(5.2, 10); mountCamel.yaw = 0.85;
+        state.hasStarted = false;
+        persistSave();
+        updateHUD();
+        syncStartMenuUI();
+        showToast("Progres direset. Siap memulai perjalanan baru.");
+      });
+
+      const btnBackToStart = document.getElementById("btnBackToStart");
+      if (btnBackToStart) btnBackToStart.addEventListener("click", () => {
+        AudioEngine.tap();
+        for (const k in keys) keys[k] = false;
+        endJoy();
+        document.getElementById("settingsPopover").classList.add("hidden");
+        document.getElementById("hudLayer").classList.add("hidden");
+        document.getElementById("startScreen").classList.remove("hidden");
+        state.returnToStart = false;
+        state.mode = "start";
+        syncStartMenuUI();
+        updateHUD();
+      });
+
+      document.getElementById("btnStart").addEventListener("click", () => {
+        const firstTime = !state.hasStarted;
+        enterGameFromStart();
+        if (firstTime) {
+          showToast("Selamat datang di Makkah Al-Mukarramah");
+          const dock = document.getElementById("iconDock");
+          dock.classList.add("show-tips");
+          setTimeout(() => dock.classList.remove("show-tips"), 4200);
+        }
+      });
+===END
+
+<<<FILE: js/main.js
+<<<FIND
+                { label: "Pandu", onClick: () => { state.pin = { x: m.x, z: m.z, label: m.short }; closeModal("atlasModal"); showToast(`Kompas memandu ke ${m.short}`); } },
+                { label: "Auto-Jalan", onClick: () => { state.pin = { x: m.x, z: m.z, label: m.short }; state.autoWalk = { x: m.x, z: m.z + 7, label: m.short }; closeModal("atlasModal"); showToast(`Auto-Jalan ke ${m.short}`); } },
+                { label: "Pindah Cepat", primary: true, onClick: () => {
+                  const f = document.getElementById("fadeOverlay"); f.classList.add("active");
+                  setTimeout(() => { player.x = m.x; player.z = m.z + 8; player.y = getGroundY(player.x, player.z); state.autoWalk = null; closeModal("atlasModal"); f.classList.remove("active"); showToast(`Tiba di ${m.short}`); }, 320);
+                } }
+===REPLACE
+                { label: "Pandu", onClick: () => { state.pin = { x: m.x, z: m.z, label: m.short }; state.returnToStart = false; enterGameFromStart(); closeModal("atlasModal"); showToast(`Kompas memandu ke ${m.short}`); } },
+                { label: "Auto-Jalan", onClick: () => { state.pin = { x: m.x, z: m.z, label: m.short }; state.autoWalk = { x: m.x, z: m.z + 7, label: m.short }; state.returnToStart = false; enterGameFromStart(); closeModal("atlasModal"); showToast(`Auto-Jalan ke ${m.short}`); } },
+                { label: "Pindah Cepat", primary: true, onClick: () => {
+                  const f = document.getElementById("fadeOverlay"); f.classList.add("active");
+                  setTimeout(() => { player.x = m.x; player.z = m.z + 8; player.y = getGroundY(player.x, player.z); state.autoWalk = null; state.returnToStart = false; enterGameFromStart(); closeModal("atlasModal"); f.classList.remove("active"); showToast(`Tiba di ${m.short}`); }, 320);
+                } }
 
       function updateHUD() {
         document.getElementById("uiStamps").nextSibling.textContent = "/" + MATERI.monuments.length;
@@ -1861,7 +2027,7 @@ window.Sirah = window.Sirah || {};
             state.pin = { x: wp.x, z: wp.z, label: "Pin Tujuan" }; renderAtlas();
             showAtlasSheet("Pin Tujuan Kustom", `Jarak ${jarak(player.x, player.z, wp.x, wp.z)}`, "Penanda emas aktif di kompas & dunia 3D.", [
               { label: "Hapus Pin", onClick: () => { state.pin = null; state.autoWalk = null; document.getElementById("atlasSheet").classList.add("hidden"); renderAtlas(); } },
-              { label: "Auto-Jalan", primary: true, onClick: () => { state.autoWalk = { x: wp.x, z: wp.z, label: "Pin Tujuan" }; closeModal("atlasModal"); showToast("Auto-Jalan menuju Pin"); } }
+              { label: "Auto-Jalan", primary: true, onClick: () => { state.autoWalk = { x: wp.x, z: wp.z, label: "Pin Tujuan" }; state.returnToStart = false; enterGameFromStart(); closeModal("atlasModal"); showToast("Auto-Jalan menuju Pin"); } }
             ]);
           }
         }
