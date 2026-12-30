@@ -71,27 +71,20 @@ window.Sirah = window.Sirah || {};
         return h;
       }
 
-      function getTerrainMeshY(x, z) {
-  const step = 8;
-  const x0 = Math.floor(x / step) * step;
-  const z0 = Math.floor(z / step) * step;
-  const fx = (x - x0) / step;
-  const fz = (z - z0) / step;
+      /* Tinggi tepat pada bidang segitiga mesh pasir (step = 8) agar kaki tidak tembus */
+      function getRenderGroundY(x, z) {
+        const step = 8, gx = x - WORLD_MIN, gz = z - WORLD_MIN;
+        const ix = Math.floor(gx / step), iz = Math.floor(gz / step);
+        const x0 = WORLD_MIN + ix * step, z0 = WORLD_MIN + iz * step;
+        const u = (x - x0) / step, v = (z - z0) / step;
+        const h00 = getGroundY(x0, z0), h10 = getGroundY(x0 + step, z0);
+        const h01 = getGroundY(x0, z0 + step), h11 = getGroundY(x0 + step, z0 + step);
+        // Cocok dengan pola diagonal buildTerrain: (x0,z0)-(x1,z0)-(x1,z1) & (x0,z0)-(x1,z1)-(x0,z1)
+        if (u >= v) return h00 + (h10 - h00) * u + (h11 - h10) * v;
+        return h00 + (h11 - h01) * u + (h01 - h00) * v;
+      }
 
-  const h00 = getGroundY(x0, z0);
-  const h10 = getGroundY(x0 + step, z0);
-  const h01 = getGroundY(x0, z0 + step);
-  const h11 = getGroundY(x0 + step, z0 + step);
-
-  // Mengikuti split diagonal buildTerrain():
-  // tri 1: (0,0)-(1,0)-(1,1)  |  tri 2: (0,0)-(1,1)-(0,1)
-  if (fx >= fz) {
-    return h00 + fx * (h10 - h00) + fz * (h11 - h10);
-  }
-  return h00 + fz * (h01 - h00) + fx * (h11 - h01);
-}
-
-      const getTerrainHeight = (x, z) => getGroundY(x, z);
+      const getTerrainHeight = (x, z) => getRenderGroundY(x, z);
 
       function getGroundNormal(x, z) {
         const e = 0.7;
@@ -109,7 +102,18 @@ window.Sirah = window.Sirah || {};
         { type: "box", x: -36, z: 46, hx: 3.9, hz: 3.2, minY: 0, maxY: 4.6 },    // Darul Arqam
         { type: "box", x: -4, z: -72, hx: 6.2, hz: 3.2, minY: 0, maxY: 6.6 },    // Kota Bushra gate
         { type: "cyl", x: 56, z: -18, r: 5.2, minY: 0, maxY: 19.0 },             // Gua Hira rock core
-        { type: "cyl", x: -16, z: 82, r: 4.6, minY: 0, maxY: 14.5 }              // Gua Tsur rock core
+        { type: "cyl", x: -16, z: 82, r: 4.6, minY: 0, maxY: 14.5 },             // Gua Tsur rock core
+        // Rumah-rumah sekitar Ka'bah (±605 M) termasuk Darun Nadwah
+        { type: "cyl", x: -23.8, z: 18.2, r: 4.1, minY: 0, maxY: 4.0 },          // Darun Nadwah
+        { type: "cyl", x: -16.2, z: 13.8, r: 2.6, minY: 0, maxY: 3.1 },          // Utara-Barat
+        { type: "cyl", x: -2.2, z: 13.6, r: 2.8, minY: 0, maxY: 3.2 },           // Utara-Timur
+        { type: "cyl", x: 6.8, z: 22.4, r: 2.6, minY: 0, maxY: 3.0 },            // Timur-Utara
+        { type: "cyl", x: 9.2, z: 34.8, r: 2.8, minY: 0, maxY: 3.3 },            // Timur
+        { type: "cyl", x: 2.8, z: 46.8, r: 2.6, minY: 0, maxY: 3.0 },            // Tenggara
+        { type: "cyl", x: -16.4, z: 51.2, r: 2.8, minY: 0, maxY: 3.3 },          // Selatan-Barat
+        { type: "cyl", x: -26.2, z: 45.2, r: 2.7, minY: 0, maxY: 3.1 },          // Barat-Selatan
+        { type: "cyl", x: -29.2, z: 31.4, r: 2.8, minY: 0, maxY: 3.2 },          // Barat
+        { type: "cyl", x: -28.0, z: 24.4, r: 2.5, minY: 0, maxY: 2.9 }           // Barat-Utara
       ];
 
       camColliders.forEach(move);

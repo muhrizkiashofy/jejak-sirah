@@ -282,7 +282,7 @@ window.Sirah = window.Sirah || {};
             float rCrest = pow(rWave, 1.7);
             float rCos = cos(ph);
 
-            float o1 = 0.0, rockMask = 0.0;
+            float rockMask = 0.0;
             float grain = 0.0;
             float sparkle = 0.0;
             if (uRich > 0.5) {
@@ -316,12 +316,8 @@ window.Sirah = window.Sirah || {};
 
             float m1 = 1.0 - smoothstep(8.5, 10.2, length(p));
             base = mix(base, vec3(0.93, 0.89, 0.81), m1 * 0.90);
-            float minR = 999.0;
-            float roadMask = 1.0 - smoothstep(1.3, 2.7, minR);
-            base = mix(base, vec3(0.72, 0.56, 0.40), roadMask * 0.65 * (1.0 - m1));
-
             // Perturbasi normal untuk bayangan & highlight mikro pada riak pasir dan tebing
-            float rippleMask = (1.0 - m1) * (1.0 - roadMask * 0.70) * (1.0 - o1 * 0.65) * (1.0 - rockMask * 0.85) * nearFade;
+            float rippleMask = (1.0 - m1) * (1.0 - rockMask * 0.85) * nearFade;
             float bX = rCos * 0.28 * rippleMask;
             float bZ = rCos * 0.21 * rippleMask;
             if (uRich > 0.5) {
@@ -385,21 +381,24 @@ window.Sirah = window.Sirah || {};
         }
       `;
 
-      // Contact shadow, footprint & particle pass (strictly drawn last with depthMask(false))
+      // Contact shadow, footprint & particle pass (mengikuti kemiringan lereng pasir)
       const PART_VS = `
         attribute vec2 aCorner;
         uniform mat4 uVP;
-        uniform vec3 uPos;
+        uniform vec3 uPos, uNorm;
         uniform float uSize, uStretch, uYaw, uFlat;
         varying vec2 vUV;
         void main() {
           vUV = aCorner * 0.5 + 0.5;
           vec3 wp;
           if (uFlat > 0.5) {
+            vec3 n = normalize(uNorm);
             float c = cos(uYaw), s = sin(uYaw);
+            vec3 fwd = normalize(vec3(s, 0.0, c) - n * dot(vec3(s, 0.0, c), n));
+            vec3 rgt = normalize(cross(n, fwd));
             float lx = aCorner.x * uSize;
             float lz = aCorner.y * uSize * uStretch;
-            wp = uPos + vec3(lx * c + lz * s, 0.04, -lx * s + lz * c);
+            wp = uPos + rgt * lx + fwd * lz + n * 0.045;
           } else {
             wp = uPos + vec3(aCorner.x * uSize, aCorner.y * uSize, 0.0);
           }
@@ -461,10 +460,10 @@ window.Sirah = window.Sirah || {};
       };
       const uPart = {
         aCorner: gl.getAttribLocation(partProg, "aCorner"), uVP: gl.getUniformLocation(partProg, "uVP"),
-        uPos: gl.getUniformLocation(partProg, "uPos"), uSize: gl.getUniformLocation(partProg, "uSize"),
-        uStretch: gl.getUniformLocation(partProg, "uStretch"), uYaw: gl.getUniformLocation(partProg, "uYaw"),
-        uFlat: gl.getUniformLocation(partProg, "uFlat"), uShape: gl.getUniformLocation(partProg, "uShape"),
-        uColor: gl.getUniformLocation(partProg, "uColor")
+        uPos: gl.getUniformLocation(partProg, "uPos"), uNorm: gl.getUniformLocation(partProg, "uNorm"),
+        uSize: gl.getUniformLocation(partProg, "uSize"), uStretch: gl.getUniformLocation(partProg, "uStretch"),
+        uYaw: gl.getUniformLocation(partProg, "uYaw"), uFlat: gl.getUniformLocation(partProg, "uFlat"),
+        uShape: gl.getUniformLocation(partProg, "uShape"), uColor: gl.getUniformLocation(partProg, "uColor")
       };
 
       const skyMesh = buildSky();
@@ -515,7 +514,9 @@ window.Sirah = window.Sirah || {};
       STATIC_SHADOWS.forEach(v => { [v[0], v[2]] = shift(v[0], v[2]); v[1] = getGroundY(v[0], v[2]) + (v[6] >= 0.34 ? 0.2 : 0.05); });
 
       function drawShadow(x, y, z, size, stretch, yaw, alpha, shape, sr, sg, sb) {
+        const gn = getGroundNormal(x, z);
         gl.uniform3f(uPart.uPos, x, y, z);
+        gl.uniform3f(uPart.uNorm, gn[0], gn[1], gn[2]);
         gl.uniform1f(uPart.uSize, size);
         gl.uniform1f(uPart.uStretch, stretch);
         gl.uniform1f(uPart.uYaw, yaw);
@@ -523,6 +524,21 @@ window.Sirah = window.Sirah || {};
         gl.uniform1f(uPart.uShape, shape);
         gl.uniform4f(uPart.uColor, sr, sg, sb, alpha);
         gl.drawArrays(gl.TRIANGLES, 0, 6);
+      }
+
+      /* Helper bayangan ganda realistis: Contact AO tepat di bawah kaki + bayangan matahari memanjang */
+      function drawActorShadow(x, z, yaw, sunDir, baseR, height, alpha, sr, sg, sb) {
+        const gy = getRenderGroundY(x, z);
+        // Contact AO pekat di telapak
+        drawShadow(x, gy + 0.015, z, baseR, 1.08, yaw, alpha * 0.92, 0.0, sr, sg, sb);
+        // Proyeksi bayangan memanjang sesuai sudut matahari
+        const sy = Math.max(0.28, sunDir[1]);
+        const len = Math.min(height * (1.0 / sy) * 0.65, height * 2.2);
+        const sYaw = Math.atan2(-sunDir[0], -sunDir[2]);
+        const ox = (-sunDir[0] / Math.max(0.2, Math.hypot(sunDir[0], sunDir[2]))) * len * 0.48;
+        const oz = (-sunDir[2] / Math.max(0.2, Math.hypot(sunDir[0], sunDir[2]))) * len * 0.48;
+        const gx = x + ox, gz = z + oz;
+        drawShadow(gx, getRenderGroundY(gx, gz) + 0.01, gz, baseR * 0.88, Math.max(1.2, len / baseR), sYaw, alpha * 0.52, 0.0, sr, sg, sb);
       }
 
       const occluders = []; // benda yang digambar frame ini, untuk menutupi karakter
@@ -546,7 +562,7 @@ window.Sirah = window.Sirah || {};
         const legOffsets = [[-0.34, 0.70, 0], [0.34, 0.70, Math.PI], [-0.34, -0.70, 0.5], [0.34, -0.70, Math.PI + 0.5]];
         const gYs = legOffsets.map(([lx, lz]) => {
           const gx = x + lx * cy + lz * sy, gz = z - lx * sy + lz * cy;
-          return getGroundY(gx, gz);
+          return getRenderGroundY(gx, gz);
         });
         const avgY = (gYs[0] + gYs[1] + gYs[2] + gYs[3]) * 0.25;
         const maxY = Math.max(gYs[0], gYs[1], gYs[2], gYs[3]);
@@ -794,10 +810,10 @@ window.Sirah = window.Sirah || {};
           }
         }
         if (state.mounted) {
-          drawShadow(player.x + shOX, player.y + 0.05, player.z + shOZ, 1.08, 1.72, player.facing, 0.36 * shMul, 0.0, sR, sG, sB);
+          drawActorShadow(player.x, player.z, player.facing, th.sunDir, 1.05, 2.8, 0.42 * shMul, sR, sG, sB);
         } else {
-          if (isVisible(mountCamel.x, mountCamel.z, cullDist, fnx, fnz)) drawShadow(mountCamel.x + shOX, mountCamel.y + 0.05, mountCamel.z + shOZ, 1.08, 1.72, mountCamel.yaw, 0.34 * shMul, 0.0, sR, sG, sB);
-          drawShadow(player.x + shOX * 0.8, player.y + 0.05, player.z + shOZ * 0.8, 0.68, 1.0, player.facing, 0.34 * shMul, 0.0, sR, sG, sB);
+          if (isVisible(mountCamel.x, mountCamel.z, cullDist, fnx, fnz)) drawActorShadow(mountCamel.x, mountCamel.z, mountCamel.yaw, th.sunDir, 1.02, 2.6, 0.40 * shMul, sR, sG, sB);
+          drawActorShadow(player.x, player.z, player.facing, th.sunDir, 0.56, 1.8, 0.42 * shMul, sR, sG, sB);
         }
         for (let i = 0; i < state.scrolls.length; i++) {
           const s = state.scrolls[i];
@@ -813,16 +829,18 @@ window.Sirah = window.Sirah || {};
           }
         }
 
-        if (isNormal && (footprints.length > 0 || dust.length > 0)) {
+        if (footprints.length > 0 || (isNormal && dust.length > 0)) {
           for (let i = 0; i < footprints.length; i++) {
             const f = footprints[i];
+            const gn = getGroundNormal(f.x, f.z);
             gl.uniform3f(uPart.uPos, f.x, f.y, f.z);
+            gl.uniform3f(uPart.uNorm, gn[0], gn[1], gn[2]);
             gl.uniform1f(uPart.uSize, f.size);
-            gl.uniform1f(uPart.uStretch, 1.0);
+            gl.uniform1f(uPart.uStretch, f.stretch || 1.35);
             gl.uniform1f(uPart.uYaw, f.yaw);
             gl.uniform1f(uPart.uFlat, 1.0);
             gl.uniform1f(uPart.uShape, 0.0);
-            gl.uniform4f(uPart.uColor, 0.40, 0.28, 0.16, clamp(f.life / 10.0, 0, 1) * 0.26);
+            gl.uniform4f(uPart.uColor, 0.34, 0.22, 0.12, clamp(f.life / 12.0, 0, 1) * 0.38);
             gl.drawArrays(gl.TRIANGLES, 0, 6);
           }
           for (let i = 0; i < dust.length; i++) {
@@ -837,6 +855,10 @@ window.Sirah = window.Sirah || {};
             gl.drawArrays(gl.TRIANGLES, 0, 6);
           }
         }
+
+        // Restore strict WebGL state before opaque beacon pass
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
 
         if (state.pin) {
           gl.useProgram(worldProg);
@@ -859,9 +881,6 @@ window.Sirah = window.Sirah || {};
           });
         }
 
-        // Restore strict WebGL state
-        gl.depthMask(true);
-        gl.disable(gl.BLEND);
         updateLabels();
       }
 
@@ -2006,8 +2025,8 @@ window.Sirah = window.Sirah || {};
       function update(dt) {
         state.time += dt;
 
+        for (let i = footprints.length - 1; i >= 0; i--) { footprints[i].life -= dt; if (footprints[i].life <= 0) footprints.splice(i, 1); }
         if (state.quality === "normal") {
-          for (let i = footprints.length - 1; i >= 0; i--) { footprints[i].life -= dt; if (footprints[i].life <= 0) footprints.splice(i, 1); }
           for (let i = dust.length - 1; i >= 0; i--) {
             const p = dust[i]; p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
             if (p.life <= 0) dust.splice(i, 1);
@@ -2081,11 +2100,20 @@ window.Sirah = window.Sirah || {};
           if (beat !== player.beat) {
             player.beat = beat; player.footSide *= -1;
             AudioEngine.step(state.mounted);
-            if (state.quality === "normal") {
-              footprints.push({ x: player.x + Math.cos(player.facing) * player.footSide * 0.22, y: player.y + 0.02, z: player.z - Math.sin(player.facing) * player.footSide * 0.22, yaw: player.facing, size: state.mounted ? 0.32 : 0.19, life: 10.0 });
-              if (footprints.length > 36) footprints.shift();
-              if (state.mounted) spawnDust(player.x, player.y + 0.14, player.z, 0.88, 0.74, 0.54, 0.42, 0.28);
+            const syF = Math.sin(player.facing), cyF = Math.cos(player.facing);
+            if (state.mounted) {
+              [-0.34, 0.34].forEach(ox => {
+                const fx = player.x + ox * cyF + (player.footSide * 0.65) * syF;
+                const fz = player.z - ox * syF + (player.footSide * 0.65) * cyF;
+                footprints.push({ x: fx, y: getRenderGroundY(fx, fz) + 0.015, z: fz, yaw: player.facing, size: 0.28, stretch: 1.15, life: 14.0 });
+              });
+              if (state.quality === "normal") spawnDust(player.x, player.y + 0.14, player.z, 0.88, 0.74, 0.54, 0.42, 0.28);
+            } else {
+              const fx = player.x + Math.cos(player.facing) * player.footSide * 0.20;
+              const fz = player.z - Math.sin(player.facing) * player.footSide * 0.20;
+              footprints.push({ x: fx, y: getRenderGroundY(fx, fz) + 0.015, z: fz, yaw: player.facing, size: 0.16, stretch: 1.55, life: 12.0 });
             }
+            while (footprints.length > 56) footprints.shift();
           }
         }
 
@@ -2093,13 +2121,13 @@ window.Sirah = window.Sirah || {};
         const nz = clamp(player.z + player.vz * dt, WORLD_MIN + 6, WORLD_MAX - 6);
         if (seaDist(nx, nz) > 1.5) { player.x = nx; player.z = nz; }
         const rFoot = state.mounted ? 0.65 : 0.34;
-        const gyC = getGroundY(player.x, player.z);
-        const gyN = getGroundY(player.x, player.z - rFoot);
-        const gyS = getGroundY(player.x, player.z + rFoot);
-        const gyW = getGroundY(player.x - rFoot, player.z);
-        const gyE = getGroundY(player.x + rFoot, player.z);
-        const targetGroundY = Math.max(gyC, gyN, gyS, gyW, gyE) + (state.mounted ? 0.0 : 0.03);
-        player.y = lerp(player.y, targetGroundY, Math.min(1, dt * 16));
+        const gyC = getRenderGroundY(player.x, player.z);
+        const gyN = getRenderGroundY(player.x, player.z - rFoot);
+        const gyS = getRenderGroundY(player.x, player.z + rFoot);
+        const gyW = getRenderGroundY(player.x - rFoot, player.z);
+        const gyE = getRenderGroundY(player.x + rFoot, player.z);
+        const targetGroundY = Math.max(gyC, gyN, gyS, gyW, gyE) + (state.mounted ? 0.0 : 0.02);
+        player.y = targetGroundY > player.y ? targetGroundY : lerp(player.y, targetGroundY, Math.min(1, dt * 18));
 
         AudioEngine.updateAmbience(player.x, player.y, player.z, state.timeIdx);
 
