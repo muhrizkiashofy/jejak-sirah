@@ -518,7 +518,7 @@ window.Sirah = window.Sirah || {};
         scatter(at(19.5, 50), 22, 90, 9.0, 2.2, [0.80, 0.43, 0.26]);
         MATERI.roads.forEach(([ax, az, bx, bz]) => {
           const len = Math.hypot(bx - ax, bz - az), n = Math.ceil(len / 4), px = -(bz - az) / len, pz = (bx - ax) / len;
-          const at = (t, o) => { const x = ax + (bx - ax) * t + px * o, z = az + (bz - az) * t + pz * o; return [x, Math.max(getGroundY(x, z), -0.25) + 0.12, z]; };
+          const at = (t, o) => { const x = ax + (bx - ax) * t + px * o, z = az + (bz - az) * t + pz * o; return [x, Math.max(getGroundY(x, z), -0.25) + 0.04, z]; };
           for (let i = 0; i < n; i++) mb.quad(at(i / n, -1), at((i + 1) / n, -1), at((i + 1) / n, 1), at(i / n, 1), [0, 1, 0], [0.62, 0.47, 0.32], 0);
         });
         MATERI.monuments.filter(m => m.shape).forEach(m => {

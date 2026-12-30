@@ -41,7 +41,7 @@ new GLTFLoader().load("./caracter/karakter_arab.glb", (gltf) => {
   const box = new THREE.Box3().setFromObject(model, true);
   const scale = 1.85 / (box.max.y - box.min.y);
   model.scale.multiplyScalar(scale);
-  model.position.y -= box.min.y * scale;
+  model.position.y = -box.min.y * scale + 0.06;
 
   model.traverse((o) => {
     if (o.isMesh) o.frustumCulled = false;
@@ -148,7 +148,7 @@ function ridePose(m, toWorld, yawSeat) {
 let seatYaw = 0, lastGroundX = 0, lastGroundZ = 0;
 
 // Salinan tak terlihat dari dunia: hanya mengisi depth, agar karakter bisa tertutup benda
-const occMat = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 });
+const occMat = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 4 });
 const occGeo = new WeakMap(), occPool = [];
 function syncOccluders(list) {
   list.forEach(([mesh, matrix], i) => {
