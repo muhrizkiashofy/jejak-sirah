@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Jejak Sirah — Rihlah 3D</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- z-index 1: WebGL1 Canvas -->
+  <canvas id="worldCanvas"></canvas>
+
+  <!-- z-index 5: Safe-Zone Clamped 3D Labels -->
+  <div id="labelsLayer"></div>
+
+  <!-- Fast Travel Fade -->
+  <div id="fadeOverlay"></div>
+
+  <!-- z-index 20: HUD (Top-left 76x76px strictly EMPTY) -->
+  <div id="hudLayer" class="hidden">
+    <div id="fpsBadge" class="hidden">-- FPS</div>
+
+    <div class="progress-pill">
+      <span class="progress-item" title="Stempel Monumen">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 4 7v2h16V7l-8-5Z"/><path d="M6 9v10M12 9v10M18 9v10M3 19h18"/></svg>
+        <span id="uiStamps">0</span>/8
+      </span>
+      <span class="progress-item scrolls" title="Gulungan Fragmen">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 21h12a2 2 0 0 0 2-2v-2H10v2a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v3h4"/><path d="M19 17V5a2 2 0 0 0-2-2H4"/></svg>
+        <span id="uiScrolls">0</span>/12
+      </span>
+    </div>
+
+    <div class="compass-wrap"><canvas id="compassCanvas"></canvas></div>
+    <div id="compassDist" class="compass-dist hidden"></div>
+
+    <button type="button" class="radar-btn" id="btnOpenAtlas" aria-label="Buka Peta Atlas (M)">
+      <canvas id="radarCanvas"></canvas>
+    </button>
+
+    <div class="icon-dock" id="iconDock">
+      <div class="dock-row">
+        <span class="dock-tip">Jurnal &amp; Codex</span>
+        <button type="button" class="dock-btn" id="btnJournal" aria-label="Jurnal">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg>
+        </button>
+      </div>
+      <div class="dock-row">
+        <span class="dock-tip">Lemari Outfit</span>
+        <button type="button" class="dock-btn" id="btnOutfit" aria-label="Outfit">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23Z"/></svg>
+        </button>
+      </div>
+      <div class="dock-row">
+        <span class="dock-tip">Suasana Waktu</span>
+        <button type="button" class="dock-btn" id="btnTime" aria-label="Waktu">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+        </button>
+      </div>
+      <div class="dock-row">
+        <span class="dock-tip">Kartu Pos Foto</span>
+        <button type="button" class="dock-btn" id="btnPhoto" aria-label="Kartu Pos">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z"/><circle cx="12" cy="13" r="3"/></svg>
+        </button>
+      </div>
+      <div class="dock-row">
+        <span class="dock-tip">Suara &amp; Setelan</span>
+        <button type="button" class="dock-btn" id="btnSettings" aria-label="Suara">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+        </button>
+      </div>
+      <div class="dock-row">
+        <span class="dock-tip" id="tipQuality">Grafis: Ringan</span>
+        <button type="button" class="dock-btn" id="btnQuality" aria-label="Ganti Kualitas Grafis">R</button>
+      </div>
+    </div>
+
+    <div id="settingsPopover" class="dock-popover hidden">
+      <div class="pop-title">Suara &amp; Pengaturan</div>
+      <div class="pop-row"><span>Musik Maqam Hijaz</span><button type="button" class="toggle-switch on" id="togMusic"></button></div>
+      <div class="pop-row"><span>Efek &amp; Ambien</span><button type="button" class="toggle-switch on" id="togSfx"></button></div>
+      <div class="pop-row"><span>Tampilkan FPS</span><button type="button" class="toggle-switch" id="togFps"></button></div>
+      <button type="button" class="pop-btn" id="btnResetCam">Reset Kamera</button>
+      <button type="button" class="pop-btn" id="btnPopQuality">Grafis: Ringan</button>
+    </div>
+
+    <div id="contextBanner" class="context-banner hidden">
+      <span id="bannerText"></span>
+      <button type="button" class="banner-btn hidden" id="btnCancelNav">Batal</button>
+    </div>
+
+    <div class="joystick-zone" id="joystickZone" aria-label="Analog Gerak">
+      <div class="joystick-knob" id="joystickKnob"></div>
+    </div>
+
+    <div class="action-cluster">
+      <div class="action-row">
+        <button type="button" class="pill-btn emerald" id="btnMount">Panggil Unta</button>
+      </div>
+      <div class="action-row">
+        <button type="button" class="pill-btn" id="btnRun">Lari</button>
+        <button type="button" class="pill-btn primary hidden" id="btnAction">Periksa</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- z-index 70: Toast -->
+  <div id="toast" class="toast hidden"></div>
+
+  <!-- z-index 60: Start Screen -->
+  <div id="startScreen">
+    <div class="start-arab">السِّيرَةُ النَّبَوِيَّةُ</div>
+    <h1 class="start-title">Jejak Sirah</h1>
+    <div class="start-sub">Museum Virtual &amp; Rihlah 3D — 100% Offline</div>
+    <div class="quality-toggle" role="group" aria-label="Pilih Kualitas Grafis">
+      <button type="button" class="q-btn" id="btnStartRingan">Ringan</button>
+      <button type="button" class="q-btn" id="btnStartNormal">Normal</button>
+    </div>
+    <div id="startSaveInfo" class="start-save hidden"></div>
+    <button type="button" class="start-cta" id="btnStart">Mulai Jelajah</button>
+    <div class="start-hint">Geser layar putar 360° · Double-tap reset kamera · Klik Radar untuk Peta Atlas</div>
+  </div>
+
+  <!-- z-index 50: Monument Museum Modal -->
+  <div id="monumentModal" class="modal hidden">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <div>
+          <div class="sheet-kicker" id="mKicker">Museum Sirah</div>
+          <h3 class="sheet-title" id="mTitle"></h3>
+          <div class="sheet-arab" id="mArab"></div>
+        </div>
+        <button type="button" class="icon-close" id="btnCloseMonument">&times;</button>
+      </div>
+      <div class="sheet-meta" id="mMeta"></div>
+      <div class="sheet-body" id="mStory"></div>
+      <div class="sheet-quote" id="mQuote"></div>
+      <div class="sheet-actions">
+        <button type="button" class="pill-btn" id="btnSpeak">Bacakan Kisah</button>
+        <button type="button" class="pill-btn primary" id="btnStampMonument">Simpan Stempel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- z-index 50: Branching 2-Way NPC Modal -->
+  <div id="npcModal" class="modal hidden">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <div>
+          <div class="sheet-kicker" id="nRole"></div>
+          <h3 class="sheet-title" id="nName"></h3>
+        </div>
+        <button type="button" class="icon-close" id="btnCloseNpc">&times;</button>
+      </div>
+      <div class="sheet-body" id="nDialog" style="margin-top:12px;"></div>
+      <div class="npc-topics" id="nTopics"></div>
+      <div class="sheet-actions">
+        <button type="button" class="pill-btn hidden" id="btnNpcPin">Pin ke Peta</button>
+        <button type="button" class="pill-btn hidden" id="btnNpcBack">Tanya Hal Lain</button>
+        <button type="button" class="pill-btn primary" id="btnDoneNpc">Selesai</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- z-index 50: Outfit Modal (Live 3D Preview Behind) -->
+  <div id="outfitModal" class="modal hidden">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <div>
+          <div class="sheet-kicker">Lemari Busana</div>
+          <h3 class="sheet-title">Pilih Outfit Santri 3D</h3>
+        </div>
+        <button type="button" class="icon-close" id="btnCloseOutfit">&times;</button>
+      </div>
+      <div class="outfit-grid" id="outfitGrid"></div>
+      <div class="sheet-actions">
+        <button type="button" class="pill-btn primary" id="btnDoneOutfit">Pakai &amp; Tutup</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- z-index 50: Journal & Codex (3 Tabs) -->
+  <div id="journalModal" class="modal hidden">
+    <div class="sheet-card" style="max-width:580px;">
+      <div class="sheet-head">
+        <div>
+          <div class="sheet-kicker">Buku Catatan Rihlah</div>
+          <h3 class="sheet-title">Jurnal &amp; Codex</h3>
+        </div>
+        <button type="button" class="icon-close" id="btnCloseJournal">&times;</button>
+      </div>
+      <div class="tabs">
+        <button type="button" class="tab-btn active" data-tab="stamps" id="tabStamps">Stempel (0/8)</button>
+        <button type="button" class="tab-btn" data-tab="scrolls" id="tabScrolls">Fragmen (0/12)</button>
+        <button type="button" class="tab-btn" data-tab="stats" id="tabStats">Catatan Rihlah</button>
+      </div>
+      <div class="codex-list" id="codexList"></div>
+    </div>
+  </div>
+
+  <!-- z-index 50: Postcard Export Modal -->
+  <div id="postcardModal" class="modal hidden">
+    <div class="sheet-card" style="max-width:560px;">
+      <div class="sheet-head">
+        <div>
+          <div class="sheet-kicker">Kartu Pos Rihlah</div>
+          <h3 class="sheet-title">Kenangan Perjalanan</h3>
+        </div>
+        <button type="button" class="icon-close" id="btnClosePostcard">&times;</button>
+      </div>
+      <canvas id="postcardPreview"></canvas>
+      <input type="text" id="postcardName" class="text-input" maxlength="32" placeholder="Nama / Gelar Santri (opsional)" />
+      <div class="sheet-actions">
+        <button type="button" class="pill-btn hidden" id="btnSharePostcard">Bagikan</button>
+        <button type="button" class="pill-btn primary" id="btnSavePostcard">Simpan PNG</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- z-index 50: Fullscreen Interactive Peta Atlas Kuno -->
+  <div id="atlasModal" class="modal hidden">
+    <div class="atlas-shell">
+      <div class="atlas-head">
+        <div class="atlas-title">Peta Atlas Jazirah Arab</div>
+        <div class="atlas-filters">
+          <button type="button" class="flt-chip on" data-flt="all">Semua</button>
+          <button type="button" class="flt-chip" data-flt="monuments">Monumen</button>
+          <button type="button" class="flt-chip" data-flt="scrolls">Gulungan</button>
+          <button type="button" class="icon-close" id="btnCloseAtlas" style="color:#261e16;border-color:rgba(68,52,34,0.25);">&times;</button>
+        </div>
+      </div>
+      <div class="atlas-body">
+        <canvas id="atlasCanvas"></canvas>
+        <div class="atlas-zoom">
+          <button type="button" class="z-btn" id="atlasZoomIn">+</button>
+          <button type="button" class="z-btn" id="atlasZoomOut">&minus;</button>
+          <button type="button" class="z-btn" id="atlasReset" title="Reset">&#8982;</button>
+        </div>
+        <div id="atlasSheet" class="atlas-sheet hidden">
+          <h4 id="asTitle"></h4>
+          <div class="meta" id="asMeta"></div>
+          <p id="asDesc"></p>
+          <div class="atlas-btns" id="asBtns"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="webglFallback" class="hidden">
+    <div>
+      <h2>WebGL Tidak Tersedia</h2>
+      <p>Perangkat atau browser Anda belum mendukung akselerasi grafis WebGL1 untuk menjalankan dunia 3D Jejak Sirah.</p>
+    </div>
+  </div>
+
+  <script src="js/data.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/world.js"></script>
+  <script src="js/net.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
