@@ -82,10 +82,28 @@ gltfLoader.load(
         }
         const m = Array.isArray(obj.material) ? obj.material[0] : obj.material;
         if (m) {
-          matInfo.push({ name: m.name, type: m.type, hasMap: !!m.map, color: m.color ? "#" + m.color.getHexString() : null });
-          // Cegah material memantul putih polos berlebihan
-          if (m.roughness !== undefined && m.roughness < 0.6) m.roughness = 0.85;
-          if (m.metalness !== undefined && m.metalness > 0.2) m.metalness = 0.05;
+          const info = {
+            name: m.name,
+            type: m.type,
+            hasMap: !!m.map,
+            hasVertexColors: !!obj.geometry.attributes.color,
+            color: m.color ? "#" + m.color.getHexString() : null,
+            emissive: m.emissive ? "#" + m.emissive.getHexString() : null
+          };
+          matInfo.push(info);
+
+          // Jika tidak ada tekstur & warna bawaan putih polos, beri warna dasar agar kontur terlihat jelas
+          if (!m.map && !info.hasVertexColors && info.color === "#ffffff") {
+            m.color.setHex(0xd4c3a3);
+          }
+          // Matikan emissive putih yang bikin model jadi siluet datar
+          if (m.emissive && m.emissive.getHex() > 0x333333) {
+            m.emissive.setHex(0x000000);
+          }
+          if (m.roughness !== undefined) m.roughness = 0.9;
+          if (m.metalness !== undefined) m.metalness = 0.0;
+          if (m.vertexColors !== undefined && info.hasVertexColors) m.vertexColors = true;
+          m.needsUpdate = true;
         }
       }
     });
@@ -113,7 +131,9 @@ gltfLoader.load(
     model.position.z -= center.z;
     model.position.y -= scaledBox.min.y;
 
-    console.info("[SirahChar] Ukuran asli:", size.y.toFixed(3), "| scale:", safeScale.toFixed(4), "| material:", matInfo);
+    const animNames = (gltf.animations || []).map(a => a.name);
+    console.info("[SirahChar] Material:", JSON.stringify(matInfo));
+    console.info("[SirahChar] Animasi bawaan GLB:", animNames.length ? animNames : "TIDAK ADA");
 
     // 3. Kumpulkan referensi tulang untuk animasi prosedural
     model.traverse((obj) => {

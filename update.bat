@@ -1,25 +1,76 @@
+<# : batch portion
 @echo off
 title Update Game Jejak Sirah
-echo ==========================================
-echo   MENGIRIM UPDATE KE GITHUB DAN CLOUDFLARE
-echo ==========================================
-echo.
-
-set /p pesan="Ketik catatan update (lalu tekan Enter): "
-if "%pesan%"=="" set pesan=update konten game
-
-echo.
-echo [1/3] Menyiapkan file yang berubah...
-git add .
-
-echo [2/3] Menyimpan riwayat perubahan...
-git commit -m "%pesan%"
-
-echo [3/3] Mengunggah ke GitHub (Cloudflare otomatis update)...
-git push
-
-echo.
-echo ==========================================
-echo   SELESAI! Tunggu +-25 detik agar tayang.
-echo ==========================================
+mode con: cols=68 lines=24
+color 0A
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Invoke-Expression ([System.IO.File]::ReadAllText('%~f0'))"
 pause
+goto :eof
+#>
+
+$Host.UI.RawUI.WindowTitle = 'Update Game Jejak Sirah'
+Clear-Host
+Write-Host '============================================================' -ForegroundColor DarkGray
+Write-Host '  JEJAK SIRAH  |  DEPLOY GITHUB & CLOUDFLARE' -ForegroundColor Green
+Write-Host '============================================================' -ForegroundColor DarkGray
+Write-Host ''
+
+$pesan = Read-Host 'Catatan update (Enter = default)'
+if ([string]::IsNullOrWhiteSpace($pesan)) { $pesan = 'update konten game' }
+
+function Show-Bar($pct, $text) {
+    $filled = [math]::Round($pct / 4)
+    $empty = 25 - $filled
+    $bar = ('#' * $filled) + ('-' * $empty)
+    Write-Host -NoNewline ("`r[{0}] {1,3}% | {2}          " -f $bar, $pct, $text) -ForegroundColor Green
+}
+
+Write-Host ''
+Show-Bar 10 'Mengecek perubahan file...'
+$status = @(git status --porcelain)
+if ($status.Count -eq 0 -or ($status.Count -eq 1 -and [string]::IsNullOrWhiteSpace($status[0]))) {
+    Write-Host ''
+    Write-Host ''
+    Write-Host '[!] Tidak ada file baru atau yang diubah.' -ForegroundColor Yellow
+    Write-Host ''
+    exit
+}
+
+$count = $status.Count
+Start-Sleep -Milliseconds 300
+
+Show-Bar 35 "Menyiapkan $count file..."
+git add . | Out-Null
+Start-Sleep -Milliseconds 300
+
+Show-Bar 65 'Menyimpan riwayat commit...'
+git commit -m "$pesan" | Out-Null
+Start-Sleep -Milliseconds 300
+
+Show-Bar 85 'Mengunggah ke GitHub...'
+git push -q
+
+Show-Bar 100 'Selesai! Cloudflare otomatis update.'
+Write-Host ''
+Write-Host ''
+Write-Host '------------------------------------------------------------' -ForegroundColor DarkGray
+Write-Host "RINGKASAN ($count FILE DIPROSES):" -ForegroundColor Cyan
+
+foreach ($f in $status) {
+    if ($f.Length -ge 3) {
+        $code = $f.Substring(0, 2).Trim()
+        $name = $f.Substring(3).Trim()
+        $tag = switch ($code) {
+            'M'  { '[UBAH] ' }
+            '??' { '[BARU] ' }
+            'A'  { '[BARU] ' }
+            'D'  { '[HAPUS]' }
+            default { '[-]    ' }
+        }
+        Write-Host "  $tag $name" -ForegroundColor Gray
+    }
+}
+
+Write-Host '------------------------------------------------------------' -ForegroundColor DarkGray
+Write-Host 'Tunggu +-25 detik agar tayang online.' -ForegroundColor White
+Write-Host ''
