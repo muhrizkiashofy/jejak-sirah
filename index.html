@@ -125,30 +125,61 @@
   <div id="toast" class="toast hidden"></div>
 
   <!-- z-index 60: Start Screen -->
-  <div id="startScreen">
-    <div class="start-card">
-      <div class="start-badge">
-        <span class="badge-dot"></span>
-        <span>Museum Virtual &amp; Rihlah 3D</span>
+  <div id="startScreen" class="modern-start-overlay">
+    <div class="left-vignette"></div>
+    <div class="menu-container">
+      <div class="logo-wrapper">
+        <img src="logo-jejak-sirah.png" alt="Jejak Sirah" class="game-logo" />
       </div>
-      <div class="start-arab">السِّيرَةُ النَّبَوِيَّةُ</div>
-      <h1 class="start-title">Jejak Sirah</h1>
-      <div class="start-divider" aria-hidden="true"><span></span><i>✦</i><span></span></div>
-      <div class="start-sub">Ensiklopedia Interaktif — 100% Offline</div>
 
-      <div class="start-controls">
-        <div class="quality-toggle" role="group" aria-label="Pilih Kualitas Grafis">
-          <button type="button" class="q-btn" id="btnStartRingan">Ringan</button>
-          <button type="button" class="q-btn" id="btnStartNormal">Normal</button>
+      <div class="menu-actions">
+        <button id="btnStart" type="button" class="btn-primary-game">
+          <span class="item-left">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+            <span>Mulai Jelajah</span>
+          </span>
+          <span class="btn-play-badge">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+          </span>
+        </button>
+
+        <div class="menu-card-item">
+          <span class="label">Progres</span>
+          <span id="startSaveInfo" class="value-pill">0/22 Stempel • 0/12 Fragmen</span>
         </div>
-        <div id="startSaveInfo" class="start-save hidden"></div>
-        <button type="button" class="start-cta" id="btnStart">
-          <span>Mulai Jelajah</span>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+
+        <div class="menu-card-item">
+          <span class="label">Kualitas Grafis</span>
+          <div class="quality-toggle" role="group" aria-label="Pilih Kualitas Grafis">
+            <button id="btnStartRingan" type="button" class="q-btn">Ringan</button>
+            <button id="btnStartNormal" type="button" class="q-btn active">Normal</button>
+          </div>
+        </div>
+
+        <button id="btnStartAtlas" type="button" class="menu-card-item">
+          <span class="item-left">
+            <span class="icon-box">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>
+            </span>
+            <span>Atlas &amp; Koleksi</span>
+          </span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#f3c669" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>
+
+        <button id="btnStartGuide" type="button" class="menu-card-item">
+          <span class="item-left">
+            <span class="icon-box">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            </span>
+            <span>Kontrol &amp; Panduan</span>
+          </span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#f3c669" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
         </button>
       </div>
 
-      <div class="start-hint">Geser putar 360° · Double-tap reset kamera · Klik Radar untuk Atlas</div>
+      <div class="menu-footer">
+        <span class="credit-text">Jejak Sirah - By. RizkiAsh-12®</span>
+      </div>
     </div>
   </div>
 

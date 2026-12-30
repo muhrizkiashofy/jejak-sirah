@@ -1420,10 +1420,10 @@ window.Sirah = window.Sirah || {};
         document.getElementById("uiStamps").textContent = sc;
         document.getElementById("uiScrolls").textContent = glCount;
         const saveInfo = document.getElementById("startSaveInfo");
-        if (sc > 0 || glCount > 0) {
-          saveInfo.textContent = `Progres tersimpan: ${sc}/${MATERI.monuments.length} Stempel · ${glCount}/${MATERI.scrolls.length} Fragmen`;
+        if (saveInfo) {
+          saveInfo.textContent = `${sc}/${MATERI.monuments.length} Stempel • ${glCount}/${MATERI.scrolls.length} Fragmen`;
           saveInfo.classList.remove("hidden");
-        } else saveInfo.classList.add("hidden");
+        }
       }
 
       function openModal(id) {
@@ -1660,6 +1660,18 @@ window.Sirah = window.Sirah || {};
          ===================================================================== */
       document.getElementById("btnStartRingan").addEventListener("click", () => setQuality("ringan"));
       document.getElementById("btnStartNormal").addEventListener("click", () => setQuality("normal"));
+      const btnStartAtlas = document.getElementById("btnStartAtlas");
+      if (btnStartAtlas) btnStartAtlas.addEventListener("click", () => {
+        document.getElementById("startScreen").classList.add("hidden");
+        document.getElementById("hudLayer").classList.remove("hidden");
+        state.mode = "play";
+        resize(); updateHUD(); applyTheme(); updateQualityUI();
+        openModal("atlasModal");
+      });
+      const btnStartGuide = document.getElementById("btnStartGuide");
+      if (btnStartGuide) btnStartGuide.addEventListener("click", () => {
+        showToast("WASD / Joystick untuk jalan · Geser layar 360° · Klik Periksa/Bicara di dekat objek.");
+      });
       document.getElementById("btnStart").addEventListener("click", () => {
         AudioEngine.unlock();
         state.mode = "play";
@@ -1917,10 +1929,16 @@ window.Sirah = window.Sirah || {};
         }
 
         if (state.mode === "start") {
-          cam.yaw = state.time * 0.14;
-          cam.x = -10 + Math.sin(cam.yaw) * 26; cam.z = 32 + Math.cos(cam.yaw) * 26;
-          cam.y = Math.max(getGroundY(cam.x, cam.z) + 2.5, 9.5);
-          cam.tx = -10; cam.ty = getGroundY(-10, 32) + 2.8; cam.tz = 32;
+          cam.yaw = state.time * 0.08;
+          const focusX = -10, focusZ = 32;
+          cam.x = focusX + Math.sin(cam.yaw) * 28;
+          cam.z = focusZ + Math.cos(cam.yaw) * 28;
+          cam.y = Math.max(getGroundY(cam.x, cam.z) + 2.5, 9.2);
+          const leftOffset = window.innerWidth > 768 ? 8.5 : 0;
+          const rgtX = Math.cos(cam.yaw), rgtZ = -Math.sin(cam.yaw);
+          cam.tx = focusX - rgtX * leftOffset;
+          cam.ty = getGroundY(focusX, focusZ) + 2.8;
+          cam.tz = focusZ - rgtZ * leftOffset;
           return;
         }
         if (state.mode === "outfit") {
