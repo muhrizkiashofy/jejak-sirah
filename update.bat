@@ -1,8 +1,7 @@
 <# : batch portion
 @echo off
 title Update Game Jejak Sirah
-mode con: cols=68 lines=24
-color 0A
+mode con: cols=66 lines=22
 powershell -NoProfile -ExecutionPolicy Bypass -Command "Invoke-Expression ([System.IO.File]::ReadAllText('%~f0'))"
 pause
 goto :eof
@@ -10,19 +9,21 @@ goto :eof
 
 $Host.UI.RawUI.WindowTitle = 'Update Game Jejak Sirah'
 Clear-Host
-Write-Host '============================================================' -ForegroundColor DarkGray
-Write-Host '  JEJAK SIRAH  |  DEPLOY GITHUB & CLOUDFLARE' -ForegroundColor Green
-Write-Host '============================================================' -ForegroundColor DarkGray
+
+Write-Host ''
+Write-Host '  +----------------------------------------------------------+' -ForegroundColor DarkGreen
+Write-Host '  |  JEJAK SIRAH  ::  GITHUB & CLOUDFLARE AUTO-DEPLOY        |' -ForegroundColor Yellow
+Write-Host '  +----------------------------------------------------------+' -ForegroundColor DarkGreen
 Write-Host ''
 
-$pesan = Read-Host 'Catatan update (Enter = default)'
+$pesan = Read-Host '  Catatan update (Enter = default)'
 if ([string]::IsNullOrWhiteSpace($pesan)) { $pesan = 'update konten game' }
 
 function Show-Bar($pct, $text) {
-    $filled = [math]::Round($pct / 4)
-    $empty = 25 - $filled
-    $bar = ('#' * $filled) + ('-' * $empty)
-    Write-Host -NoNewline ("`r[{0}] {1,3}% | {2}          " -f $bar, $pct, $text) -ForegroundColor Green
+    $filled = [math]::Round($pct / 5)
+    $empty = 20 - $filled
+    $bar = ([string][char]0x2588 * $filled) + ([string][char]0x2591 * $empty)
+    Write-Host -NoNewline ("`r  {0} {1,3}% | {2}          " -f $bar, $pct, $text) -ForegroundColor Green
 }
 
 Write-Host ''
@@ -31,7 +32,7 @@ $status = @(git status --porcelain)
 if ($status.Count -eq 0 -or ($status.Count -eq 1 -and [string]::IsNullOrWhiteSpace($status[0]))) {
     Write-Host ''
     Write-Host ''
-    Write-Host '[!] Tidak ada file baru atau yang diubah.' -ForegroundColor Yellow
+    Write-Host '  [!] Tidak ada file baru atau yang diubah.' -ForegroundColor DarkYellow
     Write-Host ''
     exit
 }
@@ -53,8 +54,8 @@ git push -q
 Show-Bar 100 'Selesai! Cloudflare otomatis update.'
 Write-Host ''
 Write-Host ''
-Write-Host '------------------------------------------------------------' -ForegroundColor DarkGray
-Write-Host "RINGKASAN ($count FILE DIPROSES):" -ForegroundColor Cyan
+Write-Host '  ------------------------------------------------------------' -ForegroundColor DarkGreen
+Write-Host "  RINGKASAN ($count FILE DIPROSES):" -ForegroundColor Cyan
 
 foreach ($f in $status) {
     if ($f.Length -ge 3) {
@@ -67,10 +68,10 @@ foreach ($f in $status) {
             'D'  { '[HAPUS]' }
             default { '[-]    ' }
         }
-        Write-Host "  $tag $name" -ForegroundColor Gray
+        Write-Host "    $tag $name" -ForegroundColor Gray
     }
 }
 
-Write-Host '------------------------------------------------------------' -ForegroundColor DarkGray
-Write-Host 'Tunggu +-25 detik agar tayang online.' -ForegroundColor White
+Write-Host '  ------------------------------------------------------------' -ForegroundColor DarkGreen
+Write-Host '  Tunggu +-25 detik agar tayang online.' -ForegroundColor White
 Write-Host ''

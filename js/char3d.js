@@ -34,7 +34,11 @@ const bones = {
   lArm: null,   rArm: null,
   lFore: null,  rFore: null
 };
-const rest = {};
+const restQuat = {};
+const _parentQ = new THREE.Quaternion();
+const _rootQ = new THREE.Quaternion();
+const _deltaQ = new THREE.Quaternion();
+const _axis = new THREE.Vector3();
 
 function matchBone(name, list) {
   const n = name.toLowerCase();
@@ -44,7 +48,7 @@ function matchBone(name, list) {
 function saveRest(key, bone) {
   if (!bone || bones[key]) return;
   bones[key] = bone;
-  rest[key] = bone.rotation.clone();
+  restQuat[key] = bone.quaternion.clone();
 }
 
 function resize() {
@@ -166,9 +170,22 @@ gltfLoader.load(
   }
 );
 
-function setRotX(key, offset) {
-  if (!bones[key]) return;
-  bones[key].rotation.x = rest[key].x + offset;
+function rotateWorldX(key, angle) {
+  const bone = bones[key];
+  if (!bone) return;
+  bone.quaternion.copy(restQuat[key]);
+  if (Math.abs(angle) < 1e-4) return;
+
+  // Gunakan sumbu X (kanan-kiri) milik root agar ayunan selalu lurus depan-belakang
+  root.getWorldQuaternion(_rootQ);
+  _axis.set(1, 0, 0).applyQuaternion(_rootQ).normalize();
+  if (bone.parent) {
+    bone.parent.updateWorldMatrix(true, false);
+    bone.parent.getWorldQuaternion(_parentQ);
+    _axis.applyQuaternion(_parentQ.invert()).normalize();
+  }
+  _deltaQ.setFromAxisAngle(_axis, angle);
+  bone.quaternion.premultiply(_deltaQ);
 }
 
 window.SirahChar = {
@@ -195,29 +212,32 @@ window.SirahChar = {
       root.position.set(player.x, player.y + mountY + walkBob, player.z);
       root.rotation.y = player.facing;
 
-      // Animasi prosedural tulang kaki & tangan
-      const breath = Math.sin(time * 2.2) * 0.02;
+      // Reset semua tulang ke pose awal dulu sebelum dihitung berurutan dari atas ke bawah
+      root.updateMatrixWorld(true);
+      const breath = Math.sin(time * 2.2) * 0.015;
       if (mounted) {
-        setRotX("spine", 0.08 + breath);
-        setRotX("lThigh", -1.15);
-        setRotX("rThigh", -1.15);
-        setRotX("lKnee", 1.25);
-        setRotX("rKnee", 1.25);
-        setRotX("lArm", -0.45);
-        setRotX("rArm", -0.45);
-        setRotX("lFore", -0.45);
-        setRotX("rFore", -0.45);
+        rotateWorldX("spine", 0.06 + breath);
+        rotateWorldX("lThigh", -1.1);
+        rotateWorldX("rThigh", -1.1);
+        rotateWorldX("lKnee", 1.15);
+        rotateWorldX("rKnee", 1.15);
+        rotateWorldX("lArm", -0.4);
+        rotateWorldX("rArm", -0.4);
+        rotateWorldX("lFore", -0.35);
+        rotateWorldX("rFore", -0.35);
       } else {
-        const swing = Math.sin(walkPhase) * (gait > 1.0 ? 0.72 : 0.48) * gait;
-        setRotX("spine", (gait > 0.1 ? 0.05 * gait : 0) + breath);
-        setRotX("lThigh", swing);
-        setRotX("rThigh", -swing);
-        setRotX("lKnee", Math.max(0, -Math.sin(walkPhase)) * 0.55 * gait);
-        setRotX("rKnee", Math.max(0, Math.sin(walkPhase)) * 0.55 * gait);
-        setRotX("lArm", -swing * 0.8);
-        setRotX("rArm", swing * 0.8);
-        setRotX("lFore", -0.15 - Math.abs(swing) * 0.25);
-        setRotX("rFore", -0.15 - Math.abs(swing) * 0.25);
+        const isMoving = gait > 0.05;
+        const amp = gait > 1.0 ? 0.52 : 0.36;
+        const swing = isMoving ? Math.sin(walkPhase) * amp : 0;
+        rotateWorldX("spine", (isMoving ? 0.04 * gait : 0) + breath);
+        rotateWorldX("lThigh", swing);
+        rotateWorldX("rThigh", -swing);
+        rotateWorldX("lKnee", isMoving ? Math.max(0, Math.sin(walkPhase)) * 0.48 : 0);
+        rotateWorldX("rKnee", isMoving ? Math.max(0, -Math.sin(walkPhase)) * 0.48 : 0);
+        rotateWorldX("lArm", -swing * 0.75);
+        rotateWorldX("rArm", swing * 0.75);
+        rotateWorldX("lFore", isMoving ? -0.12 - Math.abs(swing) * 0.3 : -0.05);
+        rotateWorldX("rFore", isMoving ? -0.12 - Math.abs(swing) * 0.3 : -0.05);
       }
     }
 
