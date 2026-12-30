@@ -170,7 +170,7 @@ window.Sirah = window.Sirah || {};
           const arr = new Float32Array(this.d);
           gl.bindBuffer(gl.ARRAY_BUFFER, buf);
           gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
-          return { buf, count: arr.length / 10 };
+          return { buf, count: arr.length / 10, data: arr }; // data dipakai char3d.js
         }
       }
 

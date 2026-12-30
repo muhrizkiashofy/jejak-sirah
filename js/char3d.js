@@ -147,13 +147,41 @@ function ridePose(m, toWorld, yawSeat) {
 
 let seatYaw = 0, lastGroundX = 0, lastGroundZ = 0;
 
+// Salinan tak terlihat dari dunia: hanya mengisi depth, agar karakter bisa tertutup benda
+const occMat = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 });
+const occGeo = new WeakMap(), occPool = [];
+function syncOccluders(list) {
+  list.forEach(([mesh, matrix], i) => {
+    let geo = occGeo.get(mesh);
+    if (!geo) {
+      geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(mesh.data, 10), 3, 0));
+      occGeo.set(mesh, geo);
+    }
+    let o = occPool[i];
+    if (!o) {
+      o = occPool[i] = new THREE.Mesh(geo, occMat);
+      o.matrixAutoUpdate = false;
+      o.frustumCulled = false;
+      o.renderOrder = -1; // digambar sebelum karakter
+      scene.add(o);
+    }
+    o.geometry = geo;
+    o.matrix.fromArray(matrix);
+    o.matrixWorldNeedsUpdate = true;
+    o.visible = true;
+  });
+  for (let i = list.length; i < occPool.length; i++) occPool[i].visible = false;
+}
+
 window.SirahChar = {
   isReady: () => ready,
   kneel: () => kneelAt(m || 0),
   busy: () => ready && m !== null && m !== wantM,
-  sync({ cam, player, mounted, walkPhase, gait, time, isNight, visible }) {
+  sync({ cam, occluders = [], player, mounted, walkPhase, gait, time, isNight, visible }) {
     canvas.style.opacity = visible ? "1" : "0";
     if (!visible) return;
+    syncOccluders(occluders);
 
     camera.position.set(cam.x, cam.y, cam.z);
     camera.lookAt(cam.tx, cam.ty, cam.tz);

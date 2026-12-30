@@ -471,8 +471,10 @@ window.Sirah = window.Sirah || {};
         gl.drawArrays(gl.TRIANGLES, 0, 6);
       }
 
+      const occluders = []; // benda yang digambar frame ini, untuk menutupi karakter
       function drawMesh(mesh, tx, ty, tz, rx, ry, rz, sx, sy, sz, sway) {
         M4.trs(mModel, tx, ty, tz, rx, ry, rz, sx, sy, sz);
+        if (mesh.data) occluders.push([mesh, Float32Array.from(mModel)]);
         M4.normalFromMat4(mNorm, mModel);
         gl.uniformMatrix4fv(uWorld.uModel, false, mModel);
         gl.uniformMatrix3fv(uWorld.uNormalMat, false, mNorm);
@@ -503,6 +505,7 @@ window.Sirah = window.Sirah || {};
       }
 
       function drawPart(mesh, mat) {
+        if (mesh.data) occluders.push([mesh, Float32Array.from(mat)]);
         M4.normalFromMat4(mNorm, mat);
         gl.uniformMatrix4fv(uWorld.uModel, false, mat);
         gl.uniformMatrix3fv(uWorld.uNormalMat, false, mNorm);
@@ -595,6 +598,7 @@ window.Sirah = window.Sirah || {};
         M4.lookAt(mView, cam.x, cam.y, cam.z, cam.tx, cam.ty, cam.tz, 0, 1, 0);
         M4.multiply(mVP, mProj, mView);
 
+        occluders.length = 0;
         // 1. Sky Pass
         mViewRot.set(mView); mViewRot[12] = mViewRot[13] = mViewRot[14] = 0;
         gl.depthMask(false); gl.disable(gl.BLEND);
@@ -664,19 +668,6 @@ window.Sirah = window.Sirah || {};
         } else {
           if (isVisible(mountCamel.x, mountCamel.z, cullDist, fnx, fnz)) drawCamelWithLegs(mountCamel.x, mountCamel.y, mountCamel.z, mountCamel.yaw, 0, 0, kneel);
           if (!glbReady) drawHuman(state.outfit, player.x, player.y, player.z, player.facing, player.walk, gPlayer, false, state.time);
-        }
-
-        if (window.SirahChar) {
-          window.SirahChar.sync({
-            cam,
-            player,
-            mounted: state.mounted,
-            walkPhase: player.walk,
-            gait: gPlayer,
-            time: state.time,
-            isNight: th.isNight > 0.5,
-            visible: state.mode !== "start"
-          });
         }
 
         // Scrolls
@@ -777,6 +768,21 @@ window.Sirah = window.Sirah || {};
         if (state.pin) {
           gl.useProgram(worldProg);
           drawMesh(units.beacon, state.pin.x, getGroundY(state.pin.x, state.pin.z), state.pin.z, 0, state.time, 0, 1, 1, 1, 0);
+        }
+
+        // Karakter digambar terakhir, setelah semua benda tercatat
+        if (window.SirahChar) {
+          window.SirahChar.sync({
+            cam,
+            occluders,
+            player,
+            mounted: state.mounted,
+            walkPhase: player.walk,
+            gait: gPlayer,
+            time: state.time,
+            isNight: th.isNight > 0.5,
+            visible: state.mode !== "start"
+          });
         }
 
         // Restore strict WebGL state
