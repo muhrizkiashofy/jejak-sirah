@@ -1538,6 +1538,40 @@ window.Sirah = window.Sirah || {};
       document.getElementById("btnQuality").addEventListener("click", () => setQuality(state.quality === "normal" ? "ringan" : "normal"));
       document.getElementById("btnPopQuality").addEventListener("click", () => setQuality(state.quality === "normal" ? "ringan" : "normal"));
 
+      // Fullscreen toggle (WebKit & Standar)
+      function isFullscreen() {
+        return !!(document.fullscreenElement || document.webkitFullscreenElement);
+      }
+      function syncFullscreenUI() {
+        const fs = isFullscreen();
+        const btn = document.getElementById("btnFullscreen");
+        const pop = document.getElementById("btnPopFullscreen");
+        const tip = document.getElementById("tipFullscreen");
+        if (btn) btn.classList.toggle("active", fs);
+        if (tip) tip.textContent = fs ? "Keluar Layar Penuh" : "Layar Penuh";
+        if (pop) pop.textContent = fs ? "Keluar Layar Penuh" : "Mode Layar Penuh";
+      }
+      function toggleFullscreen() {
+        const el = document.documentElement;
+        try {
+          if (!isFullscreen()) {
+            const req = el.requestFullscreen || el.webkitRequestFullscreen;
+            if (req) Promise.resolve(req.call(el)).then(() => setTimeout(resize, 120)).catch(() => showToast("Browser menolak layar penuh"));
+            else showToast("Browser belum mendukung layar penuh");
+          } else {
+            const ex = document.exitFullscreen || document.webkitExitFullscreen;
+            if (ex) Promise.resolve(ex.call(document)).then(() => setTimeout(resize, 120)).catch(() => {});
+          }
+          AudioEngine.tap();
+        } catch (e) {
+          showToast("Layar penuh tidak tersedia");
+        }
+      }
+      document.getElementById("btnFullscreen").addEventListener("click", toggleFullscreen);
+      document.getElementById("btnPopFullscreen").addEventListener("click", toggleFullscreen);
+      document.addEventListener("fullscreenchange", () => { syncFullscreenUI(); resize(); });
+      document.addEventListener("webkitfullscreenchange", () => { syncFullscreenUI(); resize(); });
+
       document.getElementById("btnSettings").addEventListener("click", () => { document.getElementById("settingsPopover").classList.toggle("hidden"); AudioEngine.tap(); });
       document.getElementById("togMusic").addEventListener("click", function () { this.classList.toggle("on"); AudioEngine.setMusic(this.classList.contains("on")); });
       document.getElementById("togSfx").addEventListener("click", function () { this.classList.toggle("on"); AudioEngine.setSfx(this.classList.contains("on")); });

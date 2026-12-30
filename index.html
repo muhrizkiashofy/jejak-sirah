@@ -73,6 +73,12 @@
         <span class="dock-tip" id="tipQuality">Grafis: Ringan</span>
         <button type="button" class="dock-btn" id="btnQuality" aria-label="Ganti Kualitas Grafis">R</button>
       </div>
+      <div class="dock-row">
+        <span class="dock-tip" id="tipFullscreen">Layar Penuh</span>
+        <button type="button" class="dock-btn" id="btnFullscreen" aria-label="Layar Penuh">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+        </button>
+      </div>
     </div>
 
     <div id="settingsPopover" class="dock-popover hidden">
@@ -82,6 +88,7 @@
       <div class="pop-row"><span>Tampilkan FPS</span><button type="button" class="toggle-switch" id="togFps"></button></div>
       <button type="button" class="pop-btn" id="btnResetCam">Reset Kamera</button>
       <button type="button" class="pop-btn" id="btnPopQuality">Grafis: Ringan</button>
+      <button type="button" class="pop-btn" id="btnPopFullscreen">Mode Layar Penuh</button>
     </div>
 
     <div id="contextBanner" class="context-banner hidden">

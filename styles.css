@@ -914,6 +914,121 @@
       .start-cta { max-width: 100%; }
     }
 
+    /* =====================================================================
+       MOBILE LANDSCAPE OPTIMIZATION (Simetris, Lega & Bebas Tumpang Tindih)
+       ===================================================================== */
+    @media (max-height: 540px) and (orientation: landscape) {
+      .progress-pill {
+        top: 10px;
+        left: 14px;
+        transform: none;
+        height: 30px;
+        padding: 0 11px;
+        gap: 9px;
+        font-size: 11px;
+      }
+
+      .compass-wrap {
+        top: 10px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: min(210px, 34vw);
+        min-width: 130px;
+        height: 24px;
+      }
+      .compass-dist {
+        top: 38px;
+        font-size: 10px;
+        padding: 2px 9px;
+      }
+
+      .radar-btn {
+        top: 10px;
+        right: max(12px, env(safe-area-inset-right));
+        width: 60px;
+        height: 60px;
+      }
+
+      /* Dock berubah horizontal di kiri radar agar tidak tabrakan dengan tombol bawah */
+      .icon-dock {
+        top: 10px;
+        right: calc(max(12px, env(safe-area-inset-right)) + 68px);
+        flex-direction: row;
+        align-items: center;
+        gap: 5px;
+      }
+      .dock-row {
+        flex-direction: column;
+        gap: 0;
+      }
+      .dock-tip {
+        display: none !important;
+      }
+      .dock-btn {
+        width: 34px;
+        height: 34px;
+        font-size: 11px;
+      }
+
+      .dock-popover {
+        top: 50px;
+        right: calc(max(12px, env(safe-area-inset-right)) + 68px);
+        width: 210px;
+        padding: 10px 12px;
+        gap: 7px;
+      }
+
+      .joystick-zone {
+        bottom: max(12px, env(safe-area-inset-bottom));
+        left: max(14px, env(safe-area-inset-left));
+        width: 86px;
+        height: 86px;
+      }
+      .joystick-knob {
+        width: 36px;
+        height: 36px;
+      }
+
+      .action-cluster {
+        bottom: max(12px, env(safe-area-inset-bottom));
+        right: max(14px, env(safe-area-inset-right));
+        gap: 6px;
+      }
+      .action-row {
+        gap: 6px;
+      }
+      .pill-btn {
+        min-height: 36px;
+        padding: 0 14px;
+        font-size: 11.5px;
+      }
+
+      .context-banner {
+        bottom: max(14px, env(safe-area-inset-bottom));
+        max-width: calc(100vw - 290px);
+        font-size: 11px;
+        padding: 5px 12px;
+      }
+
+      .toast {
+        top: 66px;
+        font-size: 11px;
+        padding: 5px 12px;
+      }
+
+      #startScreen {
+        padding: 12px 16px max(14px, env(safe-area-inset-bottom));
+      }
+      .start-card {
+        width: min(520px, 92vw);
+        padding: 14px 20px 12px;
+      }
+      .start-arab { font-size: 22px; }
+      .start-title { font-size: 28px; }
+      .start-sub { margin-bottom: 10px; }
+      .start-cta { height: 40px; font-size: 13.5px; }
+    }
+
     #webglFallback {
       position: fixed; inset: 0; z-index: 100; background: #161820; color: #f7f1e6;
       display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center; font-family: var(--font-serif);
