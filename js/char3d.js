@@ -6,16 +6,18 @@ const canvas = document.getElementById("charCanvas");
 const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.85;
 
 const scene = new THREE.Scene();
 
 // FOV 0.92 rad (~52.71 deg) agar identik dengan M4.perspective di main.js
 const camera = new THREE.PerspectiveCamera(52.71, window.innerWidth / Math.max(1, window.innerHeight), 0.6, 340);
 
-// Pencahayaan dasar agar model GLB selaras dengan suasana dunia
-const hemi = new THREE.HemisphereLight(0xfff4e0, 0x8a6d4b, 1.15);
+// Pencahayaan seimbang agar tekstur/warna GLB tidak silau putih
+const hemi = new THREE.HemisphereLight(0xfff4e0, 0x70583c, 0.75);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xfff0d4, 1.35);
+const sun = new THREE.DirectionalLight(0xfff0d4, 0.95);
 sun.position.set(12, 22, 10);
 scene.add(sun);
 
@@ -66,22 +68,52 @@ gltfLoader.load(
   (gltf) => {
     model = gltf.scene;
 
-    // 1. Sesuaikan ukuran (tinggi target ~1.85 unit, proporsional dengan unta & pintu)
-    const box = new THREE.Box3().setFromObject(model);
+    // 1. Hitung ukuran dari geometri mesh (lebih akurat untuk SkinnedMesh)
+    model.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    const tmpBox = new THREE.Box3();
+    let matInfo = [];
+    model.traverse((obj) => {
+      if (obj.isMesh && obj.geometry) {
+        if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+        if (obj.geometry.boundingBox) {
+          tmpBox.copy(obj.geometry.boundingBox).applyMatrix4(obj.matrixWorld);
+          box.union(tmpBox);
+        }
+        const m = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+        if (m) {
+          matInfo.push({ name: m.name, type: m.type, hasMap: !!m.map, color: m.color ? "#" + m.color.getHexString() : null });
+          // Cegah material memantul putih polos berlebihan
+          if (m.roughness !== undefined && m.roughness < 0.6) m.roughness = 0.85;
+          if (m.metalness !== undefined && m.metalness > 0.2) m.metalness = 0.05;
+        }
+      }
+    });
+
     const size = new THREE.Vector3();
     box.getSize(size);
     const targetH = 1.85;
-    const scale = size.y > 0.001 ? targetH / size.y : 1;
-    model.scale.setScalar(scale);
+    const scale = (size.y > 0.001 && Number.isFinite(size.y)) ? targetH / size.y : 1;
+    // Batasi scale agar tidak meledak kalau bounding box aneh
+    const safeScale = Math.min(Math.max(scale, 0.001), 5.0);
+    model.scale.setScalar(safeScale);
 
     // 2. Tempelkan telapak kaki tepat ke Y = 0
     model.updateMatrixWorld(true);
-    const scaledBox = new THREE.Box3().setFromObject(model);
+    const scaledBox = new THREE.Box3();
+    model.traverse((obj) => {
+      if (obj.isMesh && obj.geometry && obj.geometry.boundingBox) {
+        tmpBox.copy(obj.geometry.boundingBox).applyMatrix4(obj.matrixWorld);
+        scaledBox.union(tmpBox);
+      }
+    });
     const center = new THREE.Vector3();
     scaledBox.getCenter(center);
     model.position.x -= center.x;
     model.position.z -= center.z;
     model.position.y -= scaledBox.min.y;
+
+    console.info("[SirahChar] Ukuran asli:", size.y.toFixed(3), "| scale:", safeScale.toFixed(4), "| material:", matInfo);
 
     // 3. Kumpulkan referensi tulang untuk animasi prosedural
     model.traverse((obj) => {
