@@ -71,20 +71,35 @@ window.Sirah = window.Sirah || {};
         return h;
       }
 
-      /* Tinggi tepat pada bidang segitiga mesh pasir (step = 8) agar kaki tidak tembus */
-      function getRenderGroundY(x, z) {
-        const step = 8, gx = x - WORLD_MIN, gz = z - WORLD_MIN;
-        const ix = Math.floor(gx / step), iz = Math.floor(gz / step);
-        const x0 = WORLD_MIN + ix * step, z0 = WORLD_MIN + iz * step;
-        const u = (x - x0) / step, v = (z - z0) / step;
-        const h00 = getGroundY(x0, z0), h10 = getGroundY(x0 + step, z0);
-        const h01 = getGroundY(x0, z0 + step), h11 = getGroundY(x0 + step, z0 + step);
-        // Cocok dengan pola diagonal buildTerrain: (x0,z0)-(x1,z0)-(x1,z1) & (x0,z0)-(x1,z1)-(x0,z1)
-        if (u >= v) return h00 + (h10 - h00) * u + (h11 - h10) * v;
-        return h00 + (h11 - h01) * u + (h01 - h00) * v;
+      const terrainNodes = new Map();
+      function nodeY(x, z) {
+        const k = (x + 2048) * 8192 + (z + 2048);
+        let y = terrainNodes.get(k);
+        if (y === undefined) { y = getGroundY(x, z); terrainNodes.set(k, y); }
+        return y;
       }
 
-      const getTerrainHeight = (x, z) => getRenderGroundY(x, z);
+      function getTerrainMeshY(x, z) {
+  const step = 8;
+  const x0 = Math.floor(x / step) * step;
+  const z0 = Math.floor(z / step) * step;
+  const fx = (x - x0) / step;
+  const fz = (z - z0) / step;
+
+  const h00 = nodeY(x0, z0);
+  const h10 = nodeY(x0 + step, z0);
+  const h01 = nodeY(x0, z0 + step);
+  const h11 = nodeY(x0 + step, z0 + step);
+
+  // Mengikuti split diagonal buildTerrain():
+  // tri 1: (0,0)-(1,0)-(1,1)  |  tri 2: (0,0)-(1,1)-(0,1)
+  if (fx >= fz) {
+    return h00 + fx * (h10 - h00) + fz * (h11 - h10);
+  }
+  return h00 + fz * (h01 - h00) + fx * (h11 - h01);
+}
+
+      const getTerrainHeight = (x, z) => getGroundY(x, z);
 
       function getGroundNormal(x, z) {
         const e = 0.7;
@@ -102,65 +117,10 @@ window.Sirah = window.Sirah || {};
         { type: "box", x: -36, z: 46, hx: 3.9, hz: 3.2, minY: 0, maxY: 4.6 },    // Darul Arqam
         { type: "box", x: -4, z: -72, hx: 6.2, hz: 3.2, minY: 0, maxY: 6.6 },    // Kota Bushra gate
         { type: "cyl", x: 56, z: -18, r: 5.2, minY: 0, maxY: 19.0 },             // Gua Hira rock core
-        { type: "cyl", x: -16, z: 82, r: 4.6, minY: 0, maxY: 14.5 },             // Gua Tsur rock core
-        // Rumah-rumah sekitar Ka'bah (±605 M) termasuk Darun Nadwah
-        { type: "cyl", x: -23.8, z: 18.2, r: 4.1, minY: 0, maxY: 4.0 },          // Darun Nadwah
-        { type: "cyl", x: -16.2, z: 13.8, r: 2.6, minY: 0, maxY: 3.1 },          // Utara-Barat
-        { type: "cyl", x: -2.2, z: 13.6, r: 2.8, minY: 0, maxY: 3.2 },           // Utara-Timur
-        { type: "cyl", x: 6.8, z: 22.4, r: 2.6, minY: 0, maxY: 3.0 },            // Timur-Utara
-        { type: "cyl", x: 9.2, z: 34.8, r: 2.8, minY: 0, maxY: 3.3 },            // Timur
-        { type: "cyl", x: 2.8, z: 46.8, r: 2.6, minY: 0, maxY: 3.0 },            // Tenggara
-        { type: "cyl", x: -16.4, z: 51.2, r: 2.8, minY: 0, maxY: 3.3 },          // Selatan-Barat
-        { type: "cyl", x: -26.2, z: 45.2, r: 2.7, minY: 0, maxY: 3.1 },          // Barat-Selatan
-        { type: "cyl", x: -29.2, z: 31.4, r: 2.8, minY: 0, maxY: 3.2 },          // Barat
-        { type: "cyl", x: -28.0, z: 24.4, r: 2.5, minY: 0, maxY: 2.9 }           // Barat-Utara
+        { type: "cyl", x: -16, z: 82, r: 4.6, minY: 0, maxY: 14.5 }              // Gua Tsur rock core
       ];
 
       camColliders.forEach(move);
-
-      const solidColliders = camColliders.map(c => ({ ...c }));
-      function addSolidCyl(x, z, r) {
-        solidColliders.push({ type: "cyl", x: x + SHX, z: z + SHZ, r });
-      }
-      function addSolidBox(x, z, hx, hz) {
-        solidColliders.push({ type: "box", x: x + SHX, z: z + SHZ, hx, hz });
-      }
-      function resolvePlayerCollision(x, z, r) {
-        let px = x, pz = z;
-        for (let iter = 0; iter < 3; iter++) {
-          for (let i = 0; i < solidColliders.length; i++) {
-            const c = solidColliders[i];
-            if (c.type === "box") {
-              const cx = clamp(px, c.x - c.hx, c.x + c.hx);
-              const cz = clamp(pz, c.z - c.hz, c.z + c.hz);
-              const dx = px - cx, dz = pz - cz;
-              const d2 = dx * dx + dz * dz;
-              if (d2 < r * r) {
-                if (d2 > 1e-6) {
-                  const d = Math.sqrt(d2);
-                  px = cx + (dx / d) * r;
-                  pz = cz + (dz / d) * r;
-                } else {
-                  const penX = c.hx - Math.abs(px - c.x) + r;
-                  const penZ = c.hz - Math.abs(pz - c.z) + r;
-                  if (penX < penZ) px += (px >= c.x ? penX : -penX);
-                  else pz += (pz >= c.z ? penZ : -penZ);
-                }
-              }
-            } else {
-              const dx = px - c.x, dz = pz - c.z;
-              const minD = c.r + r;
-              const d2 = dx * dx + dz * dz;
-              if (d2 < minD * minD) {
-                const d = Math.sqrt(d2) || 0.001;
-                px = c.x + (dx / d) * minD;
-                pz = c.z + (dz / d) * minD;
-              }
-            }
-          }
-        }
-        return [px, pz];
-      }
 
       function pointHitsCollider(px, py, pz, pad) {
         for (let i = 0; i < camColliders.length; i++) {
@@ -319,15 +279,11 @@ window.Sirah = window.Sirah || {};
         [-19, 36, 0.90, 0.5], [2, 36, 0.92, 1.8],
         [18, 44, 0.88, 2.7], [-31, 49, 0.92, 0.9], []].slice(0, -1).map(([x, z, s, rot]) => [...shift(x, z), s, rot]);
       MATERI.monuments.filter(m => m.shape === "o" || m.shape === "t" || m.id === "madinah").forEach(m => [[-7, -5], [8, -3], [6, 7], [-8, 6]].forEach(([a, b], i) => palmList.push([m.x + a, m.z + b, 0.95, i])));
-      palmList.forEach((p, i) => {
-        palmList[i] = { x: p[0], z: p[1], y: getGroundY(p[0], p[1]), s: p[2], rot: p[3] };
-        solidColliders.push({ type: "cyl", x: p[0], z: p[1], r: 0.36 * p[2] });
-      });
+      palmList.forEach((p, i) => { palmList[i] = { x: p[0], z: p[1], y: getGroundY(p[0], p[1]), s: p[2], rot: p[3] }; });
 
       function addTent(mb, x, z, rot) {
         const gy = getGroundY(x, z), c = Math.cos(rot || 0), s = Math.sin(rot || 0);
         const pt = (lx, ly, lz) => [x + lx * c - lz * s, gy + ly, z + lx * s + lz * c];
-        addSolidCyl(x, z, 1.55);
         mb.cyl(...pt(-1.5, 0, 0), 0.05, 0.05, 2.1, 5, [0.38, 0.25, 0.14], 0);
         mb.cyl(...pt(1.5, 0, 0), 0.05, 0.05, 2.1, 5, [0.38, 0.25, 0.14], 0);
         mb.quad(pt(-1.7, 2.0, 0), pt(0, 2.0, 0), pt(0, 0.35, 1.9), pt(-1.8, 0.35, 1.9), [0, 0.8, 0.6], [0.76, 0.35, 0.22], 0);
@@ -338,14 +294,12 @@ window.Sirah = window.Sirah || {};
 
       function addWell(mb, x, z) {
         const gy = getGroundY(x, z);
-        addSolidCyl(x, z, 1.0);
         mb.cyl(x, gy, z, 0.9, 0.88, 0.82, 10, [0.78, 0.65, 0.49], 6.0);
         mb.ellipsoid(x, gy + 0.75, z, 0.72, 0.08, 0.72, 8, 3, [0.15, 0.38, 0.48], 4.0);
       }
 
       function addProps(mb, x, z) {
         const gy = getGroundY(x, z);
-        addSolidCyl(x + 0.25, z, 0.72);
         mb.box(x, gy + 0.34, z, 0.66, 0.68, 0.66, [0.56, 0.38, 0.22], 0);
         mb.ellipsoid(x + 0.68, gy + 0.38, z + 0.14, 0.24, 0.38, 0.24, 8, 5, [0.72, 0.40, 0.24], 0);
       }
@@ -474,13 +428,11 @@ window.Sirah = window.Sirah || {};
 
         // Maqam Ibrahim: batu kecil di (-5.1, 28.9)
         const gyMaq = getGroundY(-5.1, 28.9);
-        addSolidCyl(-5.1, 28.9, 0.6);
         rotBox(-5.1, gyMaq, 28.9, 0.96, 0.24, 0.84, Math.PI * 0.25, qStoneDark, 6.0);
         mb.ellipsoid(-5.1, gyMaq + 0.52, 28.9, 0.34, 0.32, 0.30, 8, 5, [0.76, 0.67, 0.54], 6.0);
 
         // Sumur Zamzam di (-3.5, 37): bibir batu, air, tiang kayu, tali, timba kulit
         const zx = -3.5, zz = 37.0, gyZ = getGroundY(zx, zz);
-        addSolidCyl(zx, zz, 1.15);
         mb.cyl(zx, gyZ, zz, 1.05, 0.98, 0.86, 12, qStone, 6.0);
         mb.cyl(zx, gyZ + 0.86, zz, 1.06, 1.04, 0.12, 12, qStoneDark, 6.0);
         mb.ellipsoid(zx, gyZ + 0.72, zz, 0.82, 0.08, 0.82, 10, 3, [0.15, 0.39, 0.49], 4.0);
@@ -505,7 +457,6 @@ window.Sirah = window.Sirah || {};
         ];
         houses.forEach(([hx, hz, sx, sy, sz, yaw, col], idx) => {
           const hy = getGroundY(hx, hz);
-          addSolidCyl(hx, hz, Math.max(sx, sz) * 0.44);
           rotBox(hx, hy, hz, sx, sy, sz, yaw, col, 6.0);
           rotBox(hx, hy + sy, hz, sx + 0.34, 0.24, sz + 0.34, yaw, adobeDark, 6.0);
           // Pintu kayu menghadap ke arah Ka'bah
@@ -588,22 +539,22 @@ window.Sirah = window.Sirah || {};
         mb.ellipsoid(-16.0, gy + 0.85, 80.2, 0.26, 0.30, 0.26, 6, 4, flame, 2.0);
 
         SHX = SHZ = 0;
-        const scatter = (c, n, spread, rx, ry, col) => { for (let i = 0; i < n; i++) { const a = i * 2.4, d = 16 + spread * Math.sqrt((i + 1) / n), x = c.x + Math.cos(a) * d, z = c.z + Math.sin(a) * d; if (seaDist(x, z) > 8) { addSolidCyl(x, z, rx * 0.82); mb.ellipsoid(x, getGroundY(x, z), z, rx, ry, rx * 0.7, 7, 4, col, 0); } } };
+        const scatter = (c, n, spread, rx, ry, col) => { for (let i = 0; i < n; i++) { const a = i * 2.4, d = 16 + spread * Math.sqrt((i + 1) / n), x = c.x + Math.cos(a) * d, z = c.z + Math.sin(a) * d; if (seaDist(x, z) > 8) mb.ellipsoid(x, getGroundY(x, z), z, rx, ry, rx * 0.7, 7, 4, col, 0); } };
         scatter(byId("uhud"), 9, 14, 2.4, 1.8, [0.27, 0.22, 0.20]);
         scatter(byId("kabah"), 14, 60, 2.6, 2.0, [0.33, 0.26, 0.22]);
         scatter(at(24.6, 45), 18, 70, 1.6, 1.0, [0.50, 0.40, 0.31]);
         scatter(at(19.5, 50), 22, 90, 9.0, 2.2, [0.80, 0.43, 0.26]);
         MATERI.roads.forEach(([ax, az, bx, bz]) => {
           const len = Math.hypot(bx - ax, bz - az), n = Math.ceil(len / 4), px = -(bz - az) / len, pz = (bx - ax) / len;
-          const at = (t, o) => { const x = ax + (bx - ax) * t + px * o, z = az + (bz - az) * t + pz * o; return [x, Math.max(getGroundY(x, z), -0.25) + 0.04, z]; };
+          const at = (t, o) => { const x = ax + (bx - ax) * t + px * o, z = az + (bz - az) * t + pz * o; return [x, Math.max(getTerrainMeshY(x, z), -0.25) + 0.04, z]; };
           for (let i = 0; i < n; i++) mb.quad(at(i / n, -1), at((i + 1) / n, -1), at((i + 1) / n, 1), at(i / n, 1), [0, 1, 0], [0.62, 0.47, 0.32], 0);
         });
         MATERI.monuments.filter(m => m.shape).forEach(m => {
           const y = getGroundY(m.x, m.z), x = m.x, z = m.z;
-          if (m.shape === "h") [[-4, 4.5, rockDark], [3, 6, rockMid], [7, 3, rockDark]].forEach(([o, h, c]) => { addSolidCyl(x + o, z - 5, 3.3); mb.ellipsoid(x + o, y, z - 5, 4, h, 3.5, 8, 5, c, 0); });
-          else if (m.shape === "s") [-6, 0, 6].forEach((o, i) => { addSolidBox(x + o, z - 4, 2.35, 1.75); mb.box(x + o, y + 3 + i % 2, z - 4, 4.6, 6 + 2 * (i % 2), 3.4, rockRed, 6.0); mb.box(x + o, y + 1.4, z - 2.25, 1.3, 2.6, 0.2, black, 0); });
-          else if (m.shape === "t") { addSolidBox(x, z - 6, 5.8, 3.2); [0, 1, 2].forEach(i => mb.box(x, y + 0.5 + i, z - 4 - i * 2, 12 - i * 2, 1, 3, ochre, 6.0)); }
-          else { addSolidBox(x, z - 4, 3.05, 2.35); mb.box(x, y + 1.6, z - 4, 6, 3.2, 4.6, adobe, 6.0); mb.box(x, y + 3.35, z - 4, 6.4, 0.3, 5, adobeDark, 6.0); }
+          if (m.shape === "h") [[-4, 4.5, rockDark], [3, 6, rockMid], [7, 3, rockDark]].forEach(([o, h, c]) => mb.ellipsoid(x + o, y, z - 5, 4, h, 3.5, 8, 5, c, 0));
+          else if (m.shape === "s") [-6, 0, 6].forEach((o, i) => { mb.box(x + o, y + 3 + i % 2, z - 4, 4.6, 6 + 2 * (i % 2), 3.4, rockRed, 6.0); mb.box(x + o, y + 1.4, z - 2.25, 1.3, 2.6, 0.2, black, 0); });
+          else if (m.shape === "t") [0, 1, 2].forEach(i => mb.box(x, y + 0.5 + i, z - 4 - i * 2, 12 - i * 2, 1, 3, ochre, 6.0));
+          else { mb.box(x, y + 1.6, z - 4, 6, 3.2, 4.6, adobe, 6.0); mb.box(x, y + 3.35, z - 4, 6.4, 0.3, 5, adobeDark, 6.0); }
           if (m.id === "madinah") { mb.ellipsoid(x, y + 3.6, z - 4, 1.8, 1.7, 1.8, 10, 6, [0.18, 0.48, 0.32], 0); mb.cyl(x + 4.5, y, z - 4, 0.4, 0.3, 8, 7, white, 6.0); }
           if (m.shape === "o") addWell(mb, x + 4, z + 3);
           mb.ellipsoid(x + 2, y + 0.6, z + 1, 0.3, 0.35, 0.3, 6, 4, flame, 2.0);

@@ -1,6 +1,5 @@
 import * as THREE from "https://unpkg.com/three@0.160.0/build/three.module.js";
 import { GLTFLoader } from "https://unpkg.com/three@0.160.0/examples/jsm/loaders/GLTFLoader.js";
-import * as SkeletonUtils from "https://unpkg.com/three@0.160.0/examples/jsm/utils/SkeletonUtils.js";
 
 const canvas = document.getElementById("charCanvas");
 const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
@@ -16,8 +15,48 @@ const hemi = new THREE.HemisphereLight(0xfff4e0, 0x70583c, 0.75);
 const sun = new THREE.DirectionalLight(0xfff0d4, 0.95);
 sun.position.set(12, 22, 10);
 const root = new THREE.Group();
-const npcGroup = new THREE.Group();
-scene.add(hemi, sun, root, npcGroup);
+scene.add(hemi, sun, sun.target, root);
+
+// Bayangan asli (shadow map) yang jatuh di potongan tanah mengikuti lereng
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+sun.castShadow = true;
+sun.shadow.bias = -0.0006;
+sun.shadow.normalBias = 0.03;
+Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 80 });
+const PATCH = 30, SEG = 60;
+const groundGeo = new THREE.PlaneGeometry(PATCH, PATCH, SEG, SEG).rotateX(-Math.PI / 2);
+const groundMat = new THREE.ShadowMaterial({ color: 0x2a1606, opacity: 0.4, depthWrite: false });
+const ground = new THREE.Mesh(groundGeo, groundMat);
+ground.receiveShadow = true;
+ground.frustumCulled = false;
+scene.add(ground);
+let patchX = 1e9, patchZ = 1e9;
+
+function updateShadows(player, getGroundY, sunDir, isNight, lowQuality) {
+  const size = lowQuality ? 768 : 1536;
+  if (sun.shadow.mapSize.x !== size) {
+    sun.shadow.mapSize.set(size, size);
+    if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+  }
+  const step = PATCH / SEG;
+  const cx = Math.round(player.x / step) * step, cz = Math.round(player.z / step) * step;
+  if (cx !== patchX || cz !== patchZ) {
+    patchX = cx; patchZ = cz;
+    const p = groundGeo.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const x = -PATCH / 2 + (i % (SEG + 1)) * step, z = -PATCH / 2 + Math.floor(i / (SEG + 1)) * step;
+      p.setXYZ(i, x, getGroundY(cx + x, cz + z) + 0.035, z);
+    }
+    p.needsUpdate = true;
+    ground.position.set(cx, 0, cz);
+  }
+  const d = new THREE.Vector3(...sunDir).normalize();
+  d.y = Math.max(d.y, 0.5); // matahari rendah: bayangan tidak kepanjangan
+  sun.target.position.set(player.x, player.y, player.z);
+  sun.position.copy(sun.target.position).addScaledVector(d.normalize(), 35);
+  groundMat.opacity = isNight ? 0.22 : 0.42;
+}
 
 function resize() {
   const w = window.innerWidth, h = Math.max(1, window.innerHeight);
@@ -36,53 +75,6 @@ const MOUNT_TIME = 3.2;             // lama naik/turun dalam detik
 const REIN = [0.13, 0.22, 0.42];
 const act = {};
 const bones = {};
-let baseModel = null, baseScale = 1, baseOffsetY = 0, baseIdleClip = null;
-const npcPool = [];
-const NPC_TINTS = [0xffffff, 0xf2e4cc, 0xdce4d8, 0xe8d6c8, 0xd4dbe4, 0xf0dfb8];
-
-function getNpcEntry(i) {
-  let entry = npcPool[i];
-  if (!entry) {
-    const clone = SkeletonUtils.clone(baseModel);
-    clone.scale.setScalar(baseScale);
-    clone.position.y = baseOffsetY;
-    const holder = new THREE.Group();
-    holder.add(clone);
-    const tint = new THREE.Color(NPC_TINTS[i % NPC_TINTS.length]);
-    clone.traverse((o) => {
-      if (o.isMesh) {
-        o.frustumCulled = false;
-        if (o.material) {
-          o.material = Array.isArray(o.material)
-            ? o.material.map((m) => { const c = m.clone(); if (c.color) c.color.multiply(tint); return c; })
-            : (() => { const c = o.material.clone(); if (c.color) c.color.multiply(tint); return c; })();
-        }
-      }
-    });
-    const npcMixer = baseIdleClip ? new THREE.AnimationMixer(clone) : null;
-    if (npcMixer && baseIdleClip) {
-      const action = npcMixer.clipAction(baseIdleClip);
-      action.time = (i * 0.73) % Math.max(0.1, baseIdleClip.duration);
-      action.play();
-    }
-    npcGroup.add(holder);
-    entry = npcPool[i] = { holder, mixer: npcMixer };
-  }
-  return entry;
-}
-
-function syncNpcs(list, dt) {
-  if (!ready || !baseModel) return;
-  for (let i = 0; i < list.length; i++) {
-    const n = list[i];
-    const entry = getNpcEntry(i);
-    entry.holder.visible = true;
-    entry.holder.position.set(n.x, n.y, n.z);
-    entry.holder.rotation.y = n.yaw;
-    if (entry.mixer) entry.mixer.update(dt);
-  }
-  for (let i = list.length; i < npcPool.length; i++) npcPool[i].holder.visible = false;
-}
 
 new GLTFLoader().load("./caracter/karakter_arab.glb", (gltf) => {
   const model = gltf.scene;
@@ -90,17 +82,10 @@ new GLTFLoader().load("./caracter/karakter_arab.glb", (gltf) => {
   const box = new THREE.Box3().setFromObject(model, true);
   const scale = 1.85 / (box.max.y - box.min.y);
   model.scale.multiplyScalar(scale);
-  model.position.y = -box.min.y * scale + 0.06;
-
-  baseModel = SkeletonUtils.clone(model);
-  baseModel.scale.set(1, 1, 1);
-  baseModel.position.set(0, 0, 0);
-  baseScale = scale;
-  baseOffsetY = -box.min.y * scale + 0.06;
-  baseIdleClip = gltf.animations.find((c) => /idle/i.test(c.name)) || gltf.animations[0] || null;
+  model.position.y = -box.min.y * scale;
 
   model.traverse((o) => {
-    if (o.isMesh) o.frustumCulled = false;
+    if (o.isMesh) { o.frustumCulled = false; o.castShadow = true; }
     if (o.isBone) bones[o.name.replace(/^mixamorig:?/, "")] = { bone: o, rest: o.quaternion.clone() };
   });
 
@@ -223,6 +208,7 @@ function syncOccluders(list) {
       scene.add(o);
     }
     o.geometry = geo;
+    o.castShadow = !!mesh.cast;
     o.matrix.fromArray(matrix);
     o.matrixWorldNeedsUpdate = true;
     o.visible = true;
@@ -230,41 +216,44 @@ function syncOccluders(list) {
   for (let i = list.length; i < occPool.length; i++) occPool[i].visible = false;
 }
 
-const SOLE_OFFSET = 0.08;
-let smoothPelvisOff = 0;
+// Telapak menapak di lereng: tinggi ayunan kaki dari animasi dipertahankan,
+// lalu digeser sebesar selisih tanah di bawah tiap kaki
+let pelvis = 0;
+const UP = new THREE.Vector3(0, 1, 0);
 function applyFootIK(getGroundY, playerY, dt, weight) {
-  if (!bones.LeftFoot || !bones.RightFoot || weight <= 0.01) return;
+  if (!bones.LeftFoot || !bones.RightFoot) return;
   root.updateMatrixWorld(true);
-  const lf = pos(bones.LeftFoot.bone);
-  const rf = pos(bones.RightFoot.bone);
-  const gyL = getGroundY(lf.x, lf.z) + SOLE_OFFSET;
-  const gyR = getGroundY(rf.x, rf.z) + SOLE_OFFSET;
-
-  // Turunkan pinggul sedikit saat berdiri di lereng agar kaki bawah tetap menapak penuh
-  const minG = Math.min(gyL, gyR);
-  const maxG = Math.max(gyL, gyR);
-  const wantDrop = Math.min(0.06, Math.max(-0.26, minG - (playerY + SOLE_OFFSET) * 1.0));
-  const targetDrop = (maxG - minG > 0.01) ? wantDrop : 0;
-  smoothPelvisOff += (targetDrop - smoothPelvisOff) * Math.min(1, dt * 12);
-  root.position.y += smoothPelvisOff;
+  const feet = ["Left", "Right"].map((s) => {
+    const p = pos(bones[s + "Foot"].bone);
+    return { s, p, off: getGroundY(p.x, p.z) - playerY };
+  });
+  // pinggul turun mengikuti kaki yang lebih rendah
+  const want = Math.max(-0.45, Math.min(0, feet[0].off, feet[1].off));
+  pelvis += (want - pelvis) * Math.min(1, dt * 15);
+  root.position.y += pelvis;
   root.updateMatrixWorld(true);
-
-  const kneePole = new THREE.Vector3(0, 0.2, 1).applyQuaternion(root.quaternion);
-  const lf2 = pos(bones.LeftFoot.bone);
-  const rf2 = pos(bones.RightFoot.bone);
-  const targetL = lf2.clone();
-  const targetR = rf2.clone();
-  const diffL = gyL - lf2.y;
-  const diffR = gyR - rf2.y;
-
-  // Dorong kaki naik saat tenggelam, atau turunkan saat melayang di lereng miring
-  if (diffL > 0.005 || diffL < -0.015) {
-    targetL.y = gyL;
-    reach(["LeftUpLeg", "LeftLeg", "LeftFoot"], targetL, kneePole, weight);
-  }
-  if (diffR > 0.005 || diffR < -0.015) {
-    targetR.y = gyR;
-    reach(["RightUpLeg", "RightLeg", "RightFoot"], targetR, kneePole, weight);
+  const pole = new THREE.Vector3(0, 0.1, 1).applyQuaternion(root.quaternion);
+  for (const { s, p, off } of feet) {
+    reach([s + "UpLeg", s + "Leg", s + "Foot"], new THREE.Vector3(p.x, p.y + off - 0.03, p.z), pole, weight);
+    // telapak miring mengikuti lereng saat dekat tanah
+    const near = 1 - smooth(0.14, 0.32, p.y - playerY);
+    const e = 0.2;
+    const n = new THREE.Vector3(
+      getGroundY(p.x - e, p.z) - getGroundY(p.x + e, p.z), 2 * e,
+      getGroundY(p.x, p.z - e) - getGroundY(p.x, p.z + e)).normalize();
+    aim(bones[s + "Foot"].bone, UP, n, near);
+    // pengaman: bila tumit atau ujung kaki masih di bawah pasir, angkat seperlunya
+    const foot = pos(bones[s + "Foot"].bone);
+    let sink = getGroundY(foot.x, foot.z) + 0.09 - foot.y;
+    const toeBone = bones[s + "ToeBase"];
+    if (toeBone) {
+      const toe = pos(toeBone.bone);
+      sink = Math.max(sink, getGroundY(toe.x, toe.z) + 0.05 - toe.y);
+    }
+    if (sink > 0.005) {
+      foot.y += sink;
+      reach([s + "UpLeg", s + "Leg", s + "Foot"], foot, pole, weight);
+    }
   }
 }
 
@@ -272,10 +261,11 @@ window.SirahChar = {
   isReady: () => ready,
   kneel: () => kneelAt(m || 0),
   busy: () => ready && m !== null && m !== wantM,
-  sync({ cam, occluders = [], npcs = [], player, mounted, walkPhase, gait, time, isNight, visible, getGroundY }) {
+  sync({ cam, occluders = [], player, mounted, walkPhase, gait, time, isNight, visible, getGroundY, sunDir = [0.4, 0.8, 0.3], lowQuality = false }) {
     canvas.style.opacity = visible ? "1" : "0";
     if (!visible) return;
     syncOccluders(occluders);
+    if (getGroundY) updateShadows(player, getGroundY, sunDir, isNight, lowQuality);
 
     camera.position.set(cam.x, cam.y, cam.z);
     camera.lookAt(cam.tx, cam.ty, cam.tz);
@@ -284,7 +274,6 @@ window.SirahChar = {
 
     const dt = Math.min(0.05, Math.max(0, time - lastT));
     lastT = time;
-    syncNpcs(npcs, dt);
 
     if (ready) {
       wantM = mounted ? 1 : 0;
@@ -341,9 +330,8 @@ window.SirahChar = {
       }
 
       if (typeof getGroundY === "function") {
-        const ikWeight = 1 - Math.min(0.65, g * 0.55);
         saved.clear();
-        applyFootIK(getGroundY, player.y, dt, ikWeight);
+        applyFootIK(getGroundY, player.y, dt, 1);
         renderer.render(scene, camera);
         for (const [bone, q] of saved) bone.quaternion.copy(q);
         return;

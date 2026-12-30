@@ -130,13 +130,13 @@ window.Sirah = window.Sirah || {};
       window.state = state; /* jembatan: dipakai AudioEngine di js/audio.js */
 
       const player = {
-        x: 0, y: getGroundY(0, 12), z: 12,
+        x: 0, y: getTerrainMeshY(0, 12), z: 12,
         vx: 0, vz: 0, facing: Math.PI,
         walk: 0, moving: false, stepT: 0, footSide: 1
       };
 
       const mountCamel = {
-        x: 5.2, y: getGroundY(5.2, 10), z: 10,
+        x: 5.2, y: getTerrainMeshY(5.2, 10), z: 10,
         yaw: 0.85
       };
 
@@ -282,7 +282,7 @@ window.Sirah = window.Sirah || {};
             float rCrest = pow(rWave, 1.7);
             float rCos = cos(ph);
 
-            float rockMask = 0.0;
+            float o1 = 0.0, rockMask = 0.0;
             float grain = 0.0;
             float sparkle = 0.0;
             if (uRich > 0.5) {
@@ -316,8 +316,12 @@ window.Sirah = window.Sirah || {};
 
             float m1 = 1.0 - smoothstep(8.5, 10.2, length(p));
             base = mix(base, vec3(0.93, 0.89, 0.81), m1 * 0.90);
+            float minR = 999.0;
+            float roadMask = 1.0 - smoothstep(1.3, 2.7, minR);
+            base = mix(base, vec3(0.72, 0.56, 0.40), roadMask * 0.65 * (1.0 - m1));
+
             // Perturbasi normal untuk bayangan & highlight mikro pada riak pasir dan tebing
-            float rippleMask = (1.0 - m1) * (1.0 - rockMask * 0.85) * nearFade;
+            float rippleMask = (1.0 - m1) * (1.0 - roadMask * 0.70) * (1.0 - o1 * 0.65) * (1.0 - rockMask * 0.85) * nearFade;
             float bX = rCos * 0.28 * rippleMask;
             float bZ = rCos * 0.21 * rippleMask;
             if (uRich > 0.5) {
@@ -381,24 +385,23 @@ window.Sirah = window.Sirah || {};
         }
       `;
 
-      // Contact shadow, footprint & particle pass (mengikuti kemiringan lereng pasir)
+      // Contact shadow, footprint & particle pass (strictly drawn last with depthMask(false))
       const PART_VS = `
         attribute vec2 aCorner;
         uniform mat4 uVP;
-        uniform vec3 uPos, uNorm;
+        uniform vec3 uPos;
         uniform float uSize, uStretch, uYaw, uFlat;
+        uniform vec2 uSlope;
         varying vec2 vUV;
         void main() {
           vUV = aCorner * 0.5 + 0.5;
           vec3 wp;
           if (uFlat > 0.5) {
-            vec3 n = normalize(uNorm);
             float c = cos(uYaw), s = sin(uYaw);
-            vec3 fwd = normalize(vec3(s, 0.0, c) - n * dot(vec3(s, 0.0, c), n));
-            vec3 rgt = normalize(cross(n, fwd));
             float lx = aCorner.x * uSize;
             float lz = aCorner.y * uSize * uStretch;
-            wp = uPos + rgt * lx + fwd * lz + n * 0.045;
+            float dx = lx * c + lz * s, dz = -lx * s + lz * c;
+            wp = uPos + vec3(dx, 0.04 + uSlope.x * dx + uSlope.y * dz, dz);
           } else {
             wp = uPos + vec3(aCorner.x * uSize, aCorner.y * uSize, 0.0);
           }
@@ -412,6 +415,18 @@ window.Sirah = window.Sirah || {};
         void main() {
           vec2 p = vUV * 2.0 - 1.0;
           float a;
+          if (uShape > 1.5) {
+            // jejak: telapak sandal (2) atau tapak unta berbelah (3); tengah gelap, tepi terang
+            float d = uShape > 2.5
+              ? min(length((p - vec2(-0.36, 0.0)) / vec2(0.55, 0.92)), length((p - vec2(0.36, 0.0)) / vec2(0.55, 0.92)))
+              : min(length((p - vec2(0.0, 0.26)) / vec2(0.80, 0.70)), length((p - vec2(0.0, -0.56)) / vec2(0.62, 0.42)));
+            float hole = 1.0 - smoothstep(0.72, 1.0, d);
+            float rim = smoothstep(0.82, 1.0, d) * (1.0 - smoothstep(1.0, 1.22, d));
+            a = max(hole, rim * 0.8) * uColor.a;
+            if (a < 0.01) discard;
+            gl_FragColor = vec4(mix(uColor.rgb, vec3(0.98, 0.84, 0.60), rim * (1.0 - hole)), a);
+            return;
+          }
           if (uShape > 0.5) {
             vec2 q = abs(p) - vec2(0.70);
             float rd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
@@ -460,10 +475,10 @@ window.Sirah = window.Sirah || {};
       };
       const uPart = {
         aCorner: gl.getAttribLocation(partProg, "aCorner"), uVP: gl.getUniformLocation(partProg, "uVP"),
-        uPos: gl.getUniformLocation(partProg, "uPos"), uNorm: gl.getUniformLocation(partProg, "uNorm"),
-        uSize: gl.getUniformLocation(partProg, "uSize"), uStretch: gl.getUniformLocation(partProg, "uStretch"),
-        uYaw: gl.getUniformLocation(partProg, "uYaw"), uFlat: gl.getUniformLocation(partProg, "uFlat"),
-        uShape: gl.getUniformLocation(partProg, "uShape"), uColor: gl.getUniformLocation(partProg, "uColor")
+        uPos: gl.getUniformLocation(partProg, "uPos"), uSize: gl.getUniformLocation(partProg, "uSize"),
+        uStretch: gl.getUniformLocation(partProg, "uStretch"), uYaw: gl.getUniformLocation(partProg, "uYaw"),
+        uFlat: gl.getUniformLocation(partProg, "uFlat"), uSlope: gl.getUniformLocation(partProg, "uSlope"), uShape: gl.getUniformLocation(partProg, "uShape"),
+        uColor: gl.getUniformLocation(partProg, "uColor")
       };
 
       const skyMesh = buildSky();
@@ -484,26 +499,26 @@ window.Sirah = window.Sirah || {};
       const dust = [];
 
       const STATIC_SHADOWS = (() => {
-        const gyK = getGroundY(-10, 32), gyM = getGroundY(12, 42), gyA = getGroundY(-22, -8);
-        const gyB = getGroundY(-4, -72), gyD = getGroundY(-36, 46);
+        const gyK = getTerrainMeshY(-10, 32), gyM = getTerrainMeshY(12, 42), gyA = getTerrainMeshY(-22, -8);
+        const gyB = getTerrainMeshY(-4, -72), gyD = getTerrainMeshY(-36, 46);
         return [
           [-10, gyK + 0.05, 32, 3.65, 0.86, Math.PI * 0.25, 0.34, 1.0],
-          [-14.6, getGroundY(-14.6, 27.4) + 0.04, 27.4, 2.20, 0.55, Math.PI * 0.25, 0.20, 0.0],
-          [-5.1, getGroundY(-5.1, 28.9) + 0.04, 28.9, 0.72, 0.90, Math.PI * 0.25, 0.26, 1.0],
-          [-3.5, getGroundY(-3.5, 37.0) + 0.04, 37.0, 1.35, 1.0, 0, 0.28, 0.0],
-          [-23.8, getGroundY(-23.8, 18.2) + 0.04, 18.2, 4.30, 0.65, Math.PI * 0.25, 0.28, 1.0],
-          [9.2, getGroundY(9.2, 34.8) + 0.04, 34.8, 2.70, 0.80, -1.62, 0.24, 1.0],
-          [-29.2, getGroundY(-29.2, 31.4) + 0.04, 31.4, 2.80, 0.78, 1.58, 0.24, 1.0],
+          [-14.6, getTerrainMeshY(-14.6, 27.4) + 0.04, 27.4, 2.20, 0.55, Math.PI * 0.25, 0.20, 0.0],
+          [-5.1, getTerrainMeshY(-5.1, 28.9) + 0.04, 28.9, 0.72, 0.90, Math.PI * 0.25, 0.26, 1.0],
+          [-3.5, getTerrainMeshY(-3.5, 37.0) + 0.04, 37.0, 1.35, 1.0, 0, 0.28, 0.0],
+          [-23.8, getTerrainMeshY(-23.8, 18.2) + 0.04, 18.2, 4.30, 0.65, Math.PI * 0.25, 0.28, 1.0],
+          [9.2, getTerrainMeshY(9.2, 34.8) + 0.04, 34.8, 2.70, 0.80, -1.62, 0.24, 1.0],
+          [-29.2, getTerrainMeshY(-29.2, 31.4) + 0.04, 31.4, 2.80, 0.78, 1.58, 0.24, 1.0],
           [12, gyM + 0.02, 42, 5.65, 0.88, 0, 0.24, 1.0],
           [12, gyM + 0.35, 42, 4.0, 0.86, 0, 0.34, 1.0],
-          [18.2, getGroundY(18.2, 39.2) + 0.02, 39.2, 2.35, 1.06, 0.45, 0.28, 1.0],
-          [38.5, getGroundY(38.5, 25.0) + 0.02, 25.0, 2.35, 1.06, 0.4, 0.28, 1.0],
-          [44.5, getGroundY(44.5, 16.5) + 0.02, 16.5, 2.35, 1.06, -0.5, 0.28, 1.0],
-          [40.5, getGroundY(40.5, 20.5) + 0.02, 20.5, 1.45, 1.0, 0, 0.26, 0.0],
+          [18.2, getTerrainMeshY(18.2, 39.2) + 0.02, 39.2, 2.35, 1.06, 0.45, 0.28, 1.0],
+          [38.5, getTerrainMeshY(38.5, 25.0) + 0.02, 25.0, 2.35, 1.06, 0.4, 0.28, 1.0],
+          [44.5, getTerrainMeshY(44.5, 16.5) + 0.02, 16.5, 2.35, 1.06, -0.5, 0.28, 1.0],
+          [40.5, getTerrainMeshY(40.5, 20.5) + 0.02, 20.5, 1.45, 1.0, 0, 0.26, 0.0],
           [-22, gyA + 0.02, -11.6, 4.5, 0.22, 0, 0.26, 1.0],
           [-22, gyA + 0.02, -4.4, 4.5, 0.22, 0, 0.26, 1.0],
           [-22, gyA + 0.02, -8, 1.65, 0.62, 0, 0.28, 1.0],
-          [-17.2, getGroundY(-17.2, -3.5) + 0.02, -3.5, 1.45, 1.0, 0, 0.26, 0.0],
+          [-17.2, getTerrainMeshY(-17.2, -3.5) + 0.02, -3.5, 1.45, 1.0, 0, 0.26, 0.0],
           [-4, gyB + 0.02, -73.0, 7.0, 0.52, 0, 0.34, 1.0],
           [-9.0, gyB + 0.02, -69.8, 1.85, 1.0, 0, 0.34, 1.0],
           [1.0, gyB + 0.02, -69.8, 1.85, 1.0, 0, 0.34, 1.0],
@@ -511,12 +526,18 @@ window.Sirah = window.Sirah || {};
           [-36, gyD + 0.35, 46, 4.2, 0.82, 0, 0.34, 1.0]
         ];
       })();
-      STATIC_SHADOWS.forEach(v => { [v[0], v[2]] = shift(v[0], v[2]); v[1] = getGroundY(v[0], v[2]) + (v[6] >= 0.34 ? 0.2 : 0.05); });
+      STATIC_SHADOWS.forEach(v => { [v[0], v[2]] = shift(v[0], v[2]); v[1] = getTerrainMeshY(v[0], v[2]) + (v[6] >= 0.34 ? 0.2 : 0.05); });
+
+      function setSlope(x, z) {
+        const e = 0.3;
+        gl.uniform2f(uPart.uSlope,
+          (getTerrainMeshY(x + e, z) - getTerrainMeshY(x - e, z)) / (2 * e),
+          (getTerrainMeshY(x, z + e) - getTerrainMeshY(x, z - e)) / (2 * e));
+      }
 
       function drawShadow(x, y, z, size, stretch, yaw, alpha, shape, sr, sg, sb) {
-        const gn = getGroundNormal(x, z);
+        setSlope(x, z);
         gl.uniform3f(uPart.uPos, x, y, z);
-        gl.uniform3f(uPart.uNorm, gn[0], gn[1], gn[2]);
         gl.uniform1f(uPart.uSize, size);
         gl.uniform1f(uPart.uStretch, stretch);
         gl.uniform1f(uPart.uYaw, yaw);
@@ -524,21 +545,6 @@ window.Sirah = window.Sirah || {};
         gl.uniform1f(uPart.uShape, shape);
         gl.uniform4f(uPart.uColor, sr, sg, sb, alpha);
         gl.drawArrays(gl.TRIANGLES, 0, 6);
-      }
-
-      /* Helper bayangan ganda realistis: Contact AO tepat di bawah kaki + bayangan matahari memanjang */
-      function drawActorShadow(x, z, yaw, sunDir, baseR, height, alpha, sr, sg, sb) {
-        const gy = getRenderGroundY(x, z);
-        // Contact AO pekat di telapak
-        drawShadow(x, gy + 0.015, z, baseR, 1.08, yaw, alpha * 0.92, 0.0, sr, sg, sb);
-        // Proyeksi bayangan memanjang sesuai sudut matahari
-        const sy = Math.max(0.28, sunDir[1]);
-        const len = Math.min(height * (1.0 / sy) * 0.65, height * 2.2);
-        const sYaw = Math.atan2(-sunDir[0], -sunDir[2]);
-        const ox = (-sunDir[0] / Math.max(0.2, Math.hypot(sunDir[0], sunDir[2]))) * len * 0.48;
-        const oz = (-sunDir[2] / Math.max(0.2, Math.hypot(sunDir[0], sunDir[2]))) * len * 0.48;
-        const gx = x + ox, gz = z + oz;
-        drawShadow(gx, getRenderGroundY(gx, gz) + 0.01, gz, baseR * 0.88, Math.max(1.2, len / baseR), sYaw, alpha * 0.52, 0.0, sr, sg, sb);
       }
 
       const occluders = []; // benda yang digambar frame ini, untuk menutupi karakter
@@ -559,10 +565,11 @@ window.Sirah = window.Sirah || {};
 
       function drawCamelWithLegs(x, y, z, yaw, walkPhase, gait = 1, kneel = 0, ridden = false) {
         const sy = Math.sin(yaw), cy = Math.cos(yaw);
+        camelMesh.cast = units.reinsRide.cast = units.reinsIdle.cast = units.legUp.cast = units.legLow.cast = true;
         const legOffsets = [[-0.34, 0.70, 0], [0.34, 0.70, Math.PI], [-0.34, -0.70, 0.5], [0.34, -0.70, Math.PI + 0.5]];
         const gYs = legOffsets.map(([lx, lz]) => {
           const gx = x + lx * cy + lz * sy, gz = z - lx * sy + lz * cy;
-          return getRenderGroundY(gx, gz);
+          return getTerrainMeshY(gx, gz);
         });
         const avgY = (gYs[0] + gYs[1] + gYs[2] + gYs[3]) * 0.25;
         const maxY = Math.max(gYs[0], gYs[1], gYs[2], gYs[3]);
@@ -572,7 +579,7 @@ window.Sirah = window.Sirah || {};
         const leftY = (gYs[0] + gYs[2]) * 0.5;
         const rightY = (gYs[1] + gYs[3]) * 0.5;
         const pitch = clamp(Math.atan2(backY - frontY, 1.40), -0.28, 0.28) * (1 - kneel);
-        const roll = clamp(Math.atan2(leftY - rightY, 0.68), -0.22, 0.22) * (1 - kneel);
+        const roll = clamp(Math.atan2(rightY - leftY, 0.68), -0.22, 0.22) * (1 - kneel);
 
         const by = baseY + Math.abs(Math.sin(walkPhase)) * 0.07 * gait - 0.85 * kneel;
         const hipBaseY = by + 1.30;
@@ -609,6 +616,7 @@ window.Sirah = window.Sirah || {};
 
       function drawHuman(id, x, y, z, yaw, walkPhase, gait, sit, time) {
         const parts = getOutfitParts(id);
+        for (const key in parts) if (parts[key]) parts[key].cast = true;
         const breath = Math.sin(time * 2.2) * 0.015;
         const hipY = sit ? y : y + 0.74 + Math.abs(Math.sin(walkPhase)) * 0.06 * gait + breath;
         const bodyTilt = sit ? 0 : Math.sin(walkPhase) * 0.04 * gait;
@@ -654,7 +662,7 @@ window.Sirah = window.Sirah || {};
         while (d > len[i] && i < len.length - 1) d -= len[i++];
         const f = len[i] ? d / len[i] : 0, a = pts[i], b = pts[(i + 1) % pts.length];
         const x = lerp(a[0], b[0], f), z = lerp(a[1], b[1], f);
-        return { x, z, y: getGroundY(x, z), yaw: Math.atan2(b[0] - a[0], b[1] - a[1]) };
+        return { x, z, y: getTerrainMeshY(x, z), yaw: Math.atan2(b[0] - a[0], b[1] - a[1]) };
       }
 
       function isVisible(wx, wz, cullDist, fdx, fdz) {
@@ -715,10 +723,10 @@ window.Sirah = window.Sirah || {};
         gl.uniform1f(uWorld.uRich, isNormal ? 1.0 : 0.0);
         gl.uniform4fv(uWorld.uRoads, flatRoads);
 
-        const hm = byId("gua_hira"), bm = byId("bani_saad"), hiraY = getGroundY(hm.x, hm.z) + 1.4;
+        const hm = byId("gua_hira"), bm = byId("bani_saad"), hiraY = getTerrainMeshY(hm.x, hm.z) + 1.4;
         lightArr[0] = hm.x; lightArr[1] = hiraY; lightArr[2] = hm.z + 6.1; lightArr[3] = 2.6 + Math.sin(state.time * 6.5) * 0.3;
-        lightArr[4] = bm.x - 2; lightArr[5] = getGroundY(bm.x - 2, bm.z) + 0.8; lightArr[6] = bm.z; lightArr[7] = 2.0;
-        lightArr[8] = 0; lightArr[9] = getGroundY(0, 0) + 4.4; lightArr[10] = 0; lightArr[11] = 1.8;
+        lightArr[4] = bm.x - 2; lightArr[5] = getTerrainMeshY(bm.x - 2, bm.z) + 0.8; lightArr[6] = bm.z; lightArr[7] = 2.0;
+        lightArr[8] = 0; lightArr[9] = getTerrainMeshY(0, 0) + 4.4; lightArr[10] = 0; lightArr[11] = 1.8;
         lightArr[12] = player.x; lightArr[13] = player.y + 1.5; lightArr[14] = player.z; lightArr[15] = th.isNight ? 1.4 : 0.0;
         gl.uniform4fv(uWorld.uLights, lightArr);
 
@@ -763,19 +771,15 @@ window.Sirah = window.Sirah || {};
         for (let i = 0; i < state.scrolls.length; i++) {
           const s = state.scrolls[i];
           if (!s.got && isVisible(s.x, s.z, cullDist, fnx, fnz)) {
-            drawMesh(units.scroll, s.x, getGroundY(s.x, s.z) + 1.15 + Math.sin(state.time * 2.6 + i) * 0.2, s.z, 0.18, state.time * 1.4 + i, 0, 1, 1, 1, 0);
+            drawMesh(units.scroll, s.x, getTerrainMeshY(s.x, s.z) + 1.15 + Math.sin(state.time * 2.6 + i) * 0.2, s.z, 0.18, state.time * 1.4 + i, 0, 1, 1, 1, 0);
           }
         }
 
         // NPCs
-        const visibleNpcs = [];
         for (let i = 0; i < MATERI.npcs.length; i++) {
           const n = MATERI.npcs[i];
           if (isVisible(n.x, n.z, cullDist, fnx, fnz)) {
-            const ny = getRenderGroundY(n.x, n.z);
-            const nyaw = Math.atan2(player.x - n.x, player.z - n.z);
-            if (glbReady) visibleNpcs.push({ x: n.x, y: ny, z: n.z, yaw: nyaw, idx: i });
-            else drawHuman(n.outfit, n.x, ny, n.z, nyaw, 0, 0, false, state.time + i * 1.7);
+            drawHuman(n.outfit, n.x, getTerrainMeshY(n.x, n.z), n.z, Math.atan2(player.x - n.x, player.z - n.z), 0, 0, false, state.time + i * 1.7);
           }
         }
 
@@ -813,40 +817,34 @@ window.Sirah = window.Sirah || {};
             if (isVisible(c2.x, c2.z, cullDist, fnx, fnz)) drawShadow(c2.x + shOX, c2.y + 0.02, c2.z + shOZ, 1.08, 1.72, c2.yaw, 0.34 * shMul, 0.0, sR, sG, sB);
           }
         }
+        if (!glbReady) {
         if (state.mounted) {
-          drawActorShadow(player.x, player.z, player.facing, th.sunDir, 1.05, 2.8, 0.42 * shMul, sR, sG, sB);
+          drawShadow(player.x + shOX, player.y + 0.05, player.z + shOZ, 1.08, 1.72, player.facing, 0.36 * shMul, 0.0, sR, sG, sB);
         } else {
-          if (isVisible(mountCamel.x, mountCamel.z, cullDist, fnx, fnz)) drawActorShadow(mountCamel.x, mountCamel.z, mountCamel.yaw, th.sunDir, 1.02, 2.6, 0.40 * shMul, sR, sG, sB);
-          drawActorShadow(player.x, player.z, player.facing, th.sunDir, 0.56, 1.8, 0.42 * shMul, sR, sG, sB);
+          if (isVisible(mountCamel.x, mountCamel.z, cullDist, fnx, fnz)) drawShadow(mountCamel.x + shOX, mountCamel.y + 0.05, mountCamel.z + shOZ, 1.08, 1.72, mountCamel.yaw, 0.34 * shMul, 0.0, sR, sG, sB);
+          drawShadow(player.x + shOX * 0.8, player.y + 0.05, player.z + shOZ * 0.8, 0.68, 1.0, player.facing, 0.34 * shMul, 0.0, sR, sG, sB);
+        }
         }
         for (let i = 0; i < state.scrolls.length; i++) {
           const s = state.scrolls[i];
           if (!s.got && isVisible(s.x, s.z, cullDist, fnx, fnz)) {
             const bob = Math.sin(state.time * 2.6 + i);
-            drawShadow(s.x, getGroundY(s.x, s.z) + 0.02, s.z, 0.58 - bob * 0.07, 1.0, 0, (0.22 - bob * 0.04) * shMul, 0.0, sR, sG, sB);
+            drawShadow(s.x, getTerrainMeshY(s.x, s.z) + 0.02, s.z, 0.58 - bob * 0.07, 1.0, 0, (0.22 - bob * 0.04) * shMul, 0.0, sR, sG, sB);
           }
         }
         for (let i = 0; i < MATERI.npcs.length; i++) {
           const n = MATERI.npcs[i];
-          if (isVisible(n.x, n.z, cullDist, fnx, fnz)) {
-            drawShadow(n.x + shOX * 0.8, getGroundY(n.x, n.z) + 0.02, n.z + shOZ * 0.8, 0.66, 1.0, 0, 0.32 * shMul, 0.0, sR, sG, sB);
+          if (!glbReady && isVisible(n.x, n.z, cullDist, fnx, fnz)) {
+            drawShadow(n.x + shOX * 0.8, getTerrainMeshY(n.x, n.z) + 0.02, n.z + shOZ * 0.8, 0.66, 1.0, 0, 0.32 * shMul, 0.0, sR, sG, sB);
           }
         }
 
-        if (footprints.length > 0 || (isNormal && dust.length > 0)) {
+        if (footprints.length > 0 || dust.length > 0) {
           for (let i = 0; i < footprints.length; i++) {
             const f = footprints[i];
-            const gn = getGroundNormal(f.x, f.z);
-            gl.uniform3f(uPart.uPos, f.x, f.y, f.z);
-            gl.uniform3f(uPart.uNorm, gn[0], gn[1], gn[2]);
-            gl.uniform1f(uPart.uSize, f.size);
-            gl.uniform1f(uPart.uStretch, f.stretch || 1.35);
-            gl.uniform1f(uPart.uYaw, f.yaw);
-            gl.uniform1f(uPart.uFlat, 1.0);
-            gl.uniform1f(uPart.uShape, 0.0);
-            gl.uniform4f(uPart.uColor, 0.34, 0.22, 0.12, clamp(f.life / 12.0, 0, 1) * 0.38);
-            gl.drawArrays(gl.TRIANGLES, 0, 6);
+            drawShadow(f.x, f.y, f.z, f.size, f.stretch, f.yaw, clamp(f.life / 8.0, 0, 1) * 0.55, f.shape, 0.30, 0.19, 0.09);
           }
+          gl.uniform2f(uPart.uSlope, 0, 0);
           for (let i = 0; i < dust.length; i++) {
             const pt = dust[i];
             gl.uniform3f(uPart.uPos, pt.x, pt.y, pt.z);
@@ -860,13 +858,9 @@ window.Sirah = window.Sirah || {};
           }
         }
 
-        // Restore strict WebGL state before opaque beacon pass
-        gl.depthMask(true);
-        gl.disable(gl.BLEND);
-
         if (state.pin) {
           gl.useProgram(worldProg);
-          drawMesh(units.beacon, state.pin.x, getGroundY(state.pin.x, state.pin.z), state.pin.z, 0, state.time, 0, 1, 1, 1, 0);
+          drawMesh(units.beacon, state.pin.x, getTerrainMeshY(state.pin.x, state.pin.z), state.pin.z, 0, state.time, 0, 1, 1, 1, 0);
         }
 
         // Karakter digambar terakhir, setelah semua benda tercatat
@@ -874,7 +868,6 @@ window.Sirah = window.Sirah || {};
           window.SirahChar.sync({
             cam,
             occluders,
-            npcs: visibleNpcs,
             player,
             mounted: state.mounted,
             walkPhase: player.walk,
@@ -882,10 +875,15 @@ window.Sirah = window.Sirah || {};
             time: state.time,
             isNight: th.isNight > 0.5,
             visible: state.mode !== "start",
-            getGroundY
+            getGroundY: getTerrainMeshY,
+            sunDir: th.sunDir,
+            lowQuality: !isNormal
           });
         }
 
+        // Restore strict WebGL state
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
         updateLabels();
       }
 
@@ -906,7 +904,7 @@ window.Sirah = window.Sirah || {};
         const placed = [];
         for (let i = 0; i < MATERI.monuments.length; i++) {
           const m = MATERI.monuments[i], el = labelEls[i];
-          const wy = getGroundY(m.x, m.z) + m.labelH;
+          const wy = getTerrainMeshY(m.x, m.z) + m.labelH;
           const cx = mVP[0] * m.x + mVP[4] * wy + mVP[8] * m.z + mVP[12];
           const cy = mVP[1] * m.x + mVP[5] * wy + mVP[9] * m.z + mVP[13];
           const cw = mVP[3] * m.x + mVP[7] * wy + mVP[11] * m.z + mVP[15];
@@ -1444,7 +1442,7 @@ window.Sirah = window.Sirah || {};
         AudioEngine.unlock();
         AudioEngine.tap();
         state.quality = q;
-        if (q === "ringan") { footprints.length = 0; dust.length = 0; }
+        if (q === "ringan") { dust.length = 0; }
         persistSave(); updateQualityUI(); resize();
         showToast(`Mode Grafis: ${q === "normal" ? "Normal" : "Ringan (Hemat GPU)"}`);
       }
@@ -1760,8 +1758,8 @@ window.Sirah = window.Sirah || {};
         state.pin = null;
         state.autoWalk = null;
         state.mounted = false;
-        player.x = 0; player.z = 12; player.y = getGroundY(0, 12); player.facing = Math.PI;
-        mountCamel.x = 5.2; mountCamel.z = 10; mountCamel.y = getGroundY(5.2, 10); mountCamel.yaw = 0.85;
+        player.x = 0; player.z = 12; player.y = getTerrainMeshY(0, 12); player.facing = Math.PI;
+        mountCamel.x = 5.2; mountCamel.z = 10; mountCamel.y = getTerrainMeshY(5.2, 10); mountCamel.yaw = 0.85;
         state.hasStarted = false;
         persistSave();
         updateHUD();
@@ -1875,9 +1873,8 @@ window.Sirah = window.Sirah || {};
         const dC = Math.hypot(player.x - mountCamel.x, player.z - mountCamel.z);
         if (state.mounted) {
           state.mounted = false;
-          const [dx, dz] = resolvePlayerCollision(player.x + Math.cos(player.facing) * 1.9, player.z - Math.sin(player.facing) * 1.9, 0.48);
-          player.x = dx; player.z = dz;
-          player.y = getGroundY(player.x, player.z); cam.dist = 9.8;
+          player.x += Math.cos(player.facing) * 1.9; player.z -= Math.sin(player.facing) * 1.9;
+          player.y = getTerrainMeshY(player.x, player.z); cam.dist = 9.8;
           AudioEngine.tap(); showToast("Turun dari unta");
         } else if (dC < 4.8) {
           player.x = mountCamel.x; player.z = mountCamel.z; player.y = mountCamel.y; player.facing = mountCamel.yaw;
@@ -1886,7 +1883,7 @@ window.Sirah = window.Sirah || {};
         } else {
           mountCamel.x = clamp(player.x + Math.cos(player.facing) * 2.8, WORLD_MIN + 8, WORLD_MAX - 8);
           mountCamel.z = clamp(player.z - Math.sin(player.facing) * 2.8, WORLD_MIN + 8, WORLD_MAX - 8);
-          mountCamel.y = getGroundY(mountCamel.x, mountCamel.z); mountCamel.yaw = player.facing;
+          mountCamel.y = getTerrainMeshY(mountCamel.x, mountCamel.z); mountCamel.yaw = player.facing;
           AudioEngine.tap(); showToast("Unta dipanggil ke sampingmu");
         }
       });
@@ -1963,7 +1960,7 @@ window.Sirah = window.Sirah || {};
                 { label: "Auto-Jalan", onClick: () => { state.pin = { x: m.x, z: m.z, label: m.short }; state.autoWalk = { x: m.x, z: m.z + 7, label: m.short }; state.returnToStart = false; enterGameFromStart(); closeModal("atlasModal"); showToast(`Auto-Jalan ke ${m.short}`); } },
                 { label: "Pindah Cepat", primary: true, onClick: () => {
                   const f = document.getElementById("fadeOverlay"); f.classList.add("active");
-                  setTimeout(() => { player.x = m.x; player.z = m.z + 8; player.y = getGroundY(player.x, player.z); state.autoWalk = null; state.returnToStart = false; enterGameFromStart(); closeModal("atlasModal"); f.classList.remove("active"); showToast(`Tiba di ${m.short}`); }, 320);
+                  setTimeout(() => { player.x = m.x; player.z = m.z + 8; player.y = getTerrainMeshY(player.x, player.z); state.autoWalk = null; state.returnToStart = false; enterGameFromStart(); closeModal("atlasModal"); f.classList.remove("active"); showToast(`Tiba di ${m.short}`); }, 320);
                 } }
               ]); return;
             }
@@ -2031,8 +2028,8 @@ window.Sirah = window.Sirah || {};
       function update(dt) {
         state.time += dt;
 
-        for (let i = footprints.length - 1; i >= 0; i--) { footprints[i].life -= dt; if (footprints[i].life <= 0) footprints.splice(i, 1); }
         if (state.quality === "normal") {
+          for (let i = footprints.length - 1; i >= 0; i--) { footprints[i].life -= dt; if (footprints[i].life <= 0) footprints.splice(i, 1); }
           for (let i = dust.length - 1; i >= 0; i--) {
             const p = dust[i]; p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
             if (p.life <= 0) dust.splice(i, 1);
@@ -2044,18 +2041,18 @@ window.Sirah = window.Sirah || {};
           const focusX = -10, focusZ = 32;
           cam.x = focusX + Math.sin(cam.yaw) * 28;
           cam.z = focusZ + Math.cos(cam.yaw) * 28;
-          cam.y = Math.max(getGroundY(cam.x, cam.z) + 2.5, 9.2);
+          cam.y = Math.max(getTerrainMeshY(cam.x, cam.z) + 2.5, 9.2);
           const leftOffset = window.innerWidth > 768 ? 8.5 : 0;
           const rgtX = Math.cos(cam.yaw), rgtZ = -Math.sin(cam.yaw);
           cam.tx = focusX - rgtX * leftOffset;
-          cam.ty = getGroundY(focusX, focusZ) + 2.8;
+          cam.ty = getTerrainMeshY(focusX, focusZ) + 2.8;
           cam.tz = focusZ - rgtZ * leftOffset;
           return;
         }
         if (state.mode === "outfit") {
           cam.yaw += dt * 0.52;
           cam.x = player.x + Math.sin(cam.yaw) * 4.5; cam.z = player.z + Math.cos(cam.yaw) * 4.5;
-          cam.y = Math.max(getGroundY(cam.x, cam.z) + 1.2, player.y + 1.55);
+          cam.y = Math.max(getTerrainMeshY(cam.x, cam.z) + 1.2, player.y + 1.55);
           cam.tx = player.x; cam.ty = player.y + 0.9; cam.tz = player.z;
           return;
         }
@@ -2106,38 +2103,26 @@ window.Sirah = window.Sirah || {};
           if (beat !== player.beat) {
             player.beat = beat; player.footSide *= -1;
             AudioEngine.step(state.mounted);
-            const syF = Math.sin(player.facing), cyF = Math.cos(player.facing);
-            if (state.mounted) {
-              [-0.34, 0.34].forEach(ox => {
-                const fx = player.x + ox * cyF + (player.footSide * 0.65) * syF;
-                const fz = player.z - ox * syF + (player.footSide * 0.65) * cyF;
-                footprints.push({ x: fx, y: getRenderGroundY(fx, fz) + 0.015, z: fz, yaw: player.facing, size: 0.28, stretch: 1.15, life: 14.0 });
-              });
-              if (state.quality === "normal") spawnDust(player.x, player.y + 0.14, player.z, 0.88, 0.74, 0.54, 0.42, 0.28);
-            } else {
-              const fx = player.x + Math.cos(player.facing) * player.footSide * 0.20;
-              const fz = player.z - Math.sin(player.facing) * player.footSide * 0.20;
-              footprints.push({ x: fx, y: getRenderGroundY(fx, fz) + 0.015, z: fz, yaw: player.facing, size: 0.16, stretch: 1.55, life: 12.0 });
+            {
+              const c = Math.cos(player.facing), s = Math.sin(player.facing);
+              const stamp = (side, ahead, size, stretch, shape) => {
+                const x = player.x + c * side + s * ahead, z = player.z - s * side + c * ahead;
+                footprints.push({ x, z, y: getTerrainMeshY(x, z) - 0.02, yaw: player.facing, size, stretch, shape, life: 20.0 });
+              };
+              if (state.mounted) { // dua kaki unta secara diagonal
+                stamp(player.footSide * 0.34, 0.70, 0.19, 1.15, 3.0);
+                stamp(-player.footSide * 0.34, -0.70, 0.19, 1.15, 3.0);
+                if (state.quality === "normal") spawnDust(player.x, player.y + 0.14, player.z, 0.88, 0.74, 0.54, 0.42, 0.28);
+              } else stamp(player.footSide * 0.15, 0.18, 0.11, 2.0, 2.0);
+              while (footprints.length > 80) footprints.shift();
             }
-            while (footprints.length > 56) footprints.shift();
           }
         }
 
-        const colR = state.mounted ? 0.92 : 0.44;
-        let nx = clamp(player.x + player.vx * dt, WORLD_MIN + 6, WORLD_MAX - 6);
-        let nz = clamp(player.z + player.vz * dt, WORLD_MIN + 6, WORLD_MAX - 6);
-        [nx, nz] = resolvePlayerCollision(nx, nz, colR);
-        nx = clamp(nx, WORLD_MIN + 6, WORLD_MAX - 6);
-        nz = clamp(nz, WORLD_MIN + 6, WORLD_MAX - 6);
+        const nx = clamp(player.x + player.vx * dt, WORLD_MIN + 6, WORLD_MAX - 6);
+        const nz = clamp(player.z + player.vz * dt, WORLD_MIN + 6, WORLD_MAX - 6);
         if (seaDist(nx, nz) > 1.5) { player.x = nx; player.z = nz; }
-        const rFoot = state.mounted ? 0.65 : 0.34;
-        const gyC = getRenderGroundY(player.x, player.z);
-        const gyN = getRenderGroundY(player.x, player.z - rFoot);
-        const gyS = getRenderGroundY(player.x, player.z + rFoot);
-        const gyW = getRenderGroundY(player.x - rFoot, player.z);
-        const gyE = getRenderGroundY(player.x + rFoot, player.z);
-        const targetGroundY = Math.max(gyC, gyN, gyS, gyW, gyE) + (state.mounted ? 0.0 : 0.02);
-        player.y = targetGroundY > player.y ? targetGroundY : lerp(player.y, targetGroundY, Math.min(1, dt * 18));
+        player.y = getTerrainMeshY(player.x, player.z);
 
         AudioEngine.updateAmbience(player.x, player.y, player.z, state.timeIdx);
 
@@ -2158,7 +2143,7 @@ window.Sirah = window.Sirah || {};
         }
         const desiredX = pX + dirX * safeScale;
         const desiredZ = pZ + dirZ * safeScale;
-        const desiredY = Math.max(getGroundY(desiredX, desiredZ) + 1.55, pY + dirY * safeScale);
+        const desiredY = Math.max(getTerrainMeshY(desiredX, desiredZ) + 1.55, pY + dirY * safeScale);
         cam.x = lerp(cam.x, desiredX, Math.min(1, dt * 13));
         cam.y = lerp(cam.y, desiredY, Math.min(1, dt * 13));
         cam.z = lerp(cam.z, desiredZ, Math.min(1, dt * 13));
@@ -2169,7 +2154,7 @@ window.Sirah = window.Sirah || {};
           const s = state.scrolls[i];
           if (!s.got && Math.hypot(player.x - s.x, player.z - s.z) < (state.mounted ? 3.5 : 2.6)) {
             s.got = true; persistSave(); updateHUD(); AudioEngine.scroll();
-            spawnDust(s.x, getGroundY(s.x, s.z) + 1.2, s.z, 0.98, 0.84, 0.42, 0.58, 0.82);
+            spawnDust(s.x, getTerrainMeshY(s.x, s.z) + 1.2, s.z, 0.98, 0.84, 0.42, 0.58, 0.82);
             showToast(`Fragmen: ${s.judul} (+Jurnal)`);
           }
         }
