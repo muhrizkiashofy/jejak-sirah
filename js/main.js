@@ -229,6 +229,19 @@ window.Sirah = window.Sirah || {};
           float h = clamp(dot(p - a, ba) / max(dot(ba, ba), 0.0001), 0.0, 1.0);
           return length(p - a - ba * h);
         }
+        float sandHash(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+        }
+        float sandNoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          float a = sandHash(i);
+          float b = sandHash(i + vec2(1.0, 0.0));
+          float c = sandHash(i + vec2(0.0, 1.0));
+          float d = sandHash(i + vec2(1.0, 1.0));
+          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+        }
 
         void main() {
           vec3 N = normalize(vNormal);
@@ -246,38 +259,79 @@ window.Sirah = window.Sirah || {};
             specPow = 52.0; specStr = 0.36;
           } else if (vMat > 2.5 && vMat < 3.5) {
             vec2 p = vWorldPos.xz;
-            float nearFade = 1.0 - smoothstep(20.0, 72.0, dist);
-            float ph = p.x * 0.52 + sin(p.y * 0.22) * 1.5;
-            float r1 = sin(ph) * 0.5 + 0.5;
+            // Fade detail lebih halus di kejauhan supaya bebas garis belang (moire)
+            float nearFade = 1.0 - smoothstep(14.0, 56.0, dist);
+            float midFade = 1.0 - smoothstep(32.0, 125.0, dist);
+
+            // Variasi makro bukit pasir: shadow hangat, midtone oker, highlight pasir keemasan
+            float nMacro = sandNoise(p * 0.055);
+            float nMed = sandNoise(p * 0.22 + vec2(nMacro * 1.4, -nMacro * 1.1));
+            vec3 sandShadow = vec3(0.68, 0.50, 0.33);
+            vec3 sandMid = vec3(0.84, 0.67, 0.46);
+            vec3 sandHigh = vec3(0.95, 0.82, 0.61);
+
+            float duneTone = clamp(nMacro * 0.62 + nMed * 0.38, 0.0, 1.0);
+            vec3 desertCol = mix(sandShadow, sandMid, smoothstep(0.18, 0.56, duneTone));
+            desertCol = mix(desertCol, sandHigh, smoothstep(0.58, 0.92, duneTone));
+            base = mix(vColor, desertCol, 0.72);
+
+            // Riak angin diagonal yang organik (tidak lurus seperti garis kisi)
+            float warp = (nMed - 0.5) * 3.8 + sin(p.y * 0.17 - p.x * 0.11) * 1.4;
+            float ph = (p.x * 0.62 + p.y * 0.44) + warp;
+            float rWave = sin(ph) * 0.5 + 0.5;
+            float rCrest = pow(rWave, 1.7);
             float rCos = cos(ph);
-            base = vColor * (0.95 + r1 * 0.09);
+
             float o1 = 0.0, rockMask = 0.0;
+            float grain = 0.0;
+            float sparkle = 0.0;
             if (uRich > 0.5) {
-              float g2 = sin(p.x * 3.1 + p.y * 2.4) * cos(p.y * 3.5 - p.x * 2.1);
-              base += g2 * 0.018;
+              grain = (sandNoise(p * 4.2) - 0.5) * 2.0;
+              float fineGrain = (sandHash(floor(p * 18.0)) - 0.5);
+              base += (grain * 0.032 + fineGrain * 0.018) * nearFade;
+
+              // Kontras shadow & highlight pada riak pasir
+              base = mix(base * 0.90, base * 1.07, rCrest * 0.55 * midFade);
+
+              // Kilau tipis butiran kuarsa saat terkena matahari
+              sparkle = smoothstep(0.975, 1.0, sandHash(floor(p * 14.0))) * nearFade;
+
+              // Transisi tebing/batu pasir berlapis di lereng curam & perbukitan
               float slope = 1.0 - clamp(N.y, 0.0, 1.0);
-              float rock = smoothstep(0.18, 0.44, slope) + smoothstep(2.6, 5.2, vWorldPos.y) * 0.85;
+              float rock = smoothstep(0.16, 0.42, slope) + smoothstep(2.8, 5.8, vWorldPos.y) * 0.72;
               rockMask = clamp(rock, 0.0, 1.0);
-              float strata = sin(vWorldPos.y * 2.6 + sin(p.x * 0.22)) * 0.5 + 0.5;
-              base = mix(base, mix(vec3(0.49, 0.36, 0.27), vec3(0.66, 0.50, 0.36), strata), rockMask);
+              float strataNoise = sandNoise(vec2(p.x * 0.18 + p.y * 0.12, vWorldPos.y * 0.9));
+              float strata = sin(vWorldPos.y * 2.8 + strataNoise * 3.6) * 0.5 + 0.5;
+              vec3 rockDark = vec3(0.41, 0.29, 0.21);
+              vec3 rockMid = vec3(0.58, 0.42, 0.30);
+              vec3 rockLight = vec3(0.73, 0.56, 0.41);
+              vec3 rockCol = mix(rockDark, rockMid, smoothstep(0.2, 0.6, strata));
+              rockCol = mix(rockCol, rockLight, smoothstep(0.68, 0.98, strata));
+              rockCol *= (0.90 + 0.20 * strataNoise);
+              base = mix(base, rockCol, rockMask);
+            } else {
+              // Mode Ringan tetap punya gradasi shadow-highlight tanpa noise berat
+              base = mix(base * 0.93, base * 1.05, rCrest * 0.45 * midFade);
             }
+
             float m1 = 1.0 - smoothstep(8.5, 10.2, length(p));
             base = mix(base, vec3(0.93, 0.89, 0.81), m1 * 0.90);
             float minR = 999.0;
             float roadMask = 1.0 - smoothstep(1.3, 2.7, minR);
             base = mix(base, vec3(0.72, 0.56, 0.40), roadMask * 0.65 * (1.0 - m1));
 
-            // Analytic pseudo-bump on desert ripples, grain & cliff strata
-            float rippleMask = (1.0 - m1) * (1.0 - roadMask * 0.70) * (1.0 - o1 * 0.65) * nearFade;
-            float bX = rCos * 0.52 * 0.19 * rippleMask;
-            float bZ = rCos * cos(p.y * 0.22) * 0.33 * 0.19 * rippleMask;
+            // Perturbasi normal untuk bayangan & highlight mikro pada riak pasir dan tebing
+            float rippleMask = (1.0 - m1) * (1.0 - roadMask * 0.70) * (1.0 - o1 * 0.65) * (1.0 - rockMask * 0.85) * nearFade;
+            float bX = rCos * 0.28 * rippleMask;
+            float bZ = rCos * 0.21 * rippleMask;
             if (uRich > 0.5) {
-              float strataC = cos(vWorldPos.y * 2.6 + sin(p.x * 0.22));
-              bX += strataC * 0.16 * rockMask * nearFade + cos(p.x * 3.1 + p.y * 2.4) * 0.04 * rippleMask;
-              bZ += strataC * 0.09 * rockMask * nearFade - sin(p.y * 3.5 - p.x * 2.1) * 0.04 * rippleMask;
+              float strataC = cos(vWorldPos.y * 2.8 + nMacro * 3.2);
+              bX += strataC * 0.22 * rockMask * midFade + grain * 0.08 * rippleMask;
+              bZ += strataC * 0.14 * rockMask * midFade - grain * 0.07 * rippleMask;
             }
             N = normalize(N + vec3(-bX, 0.0, -bZ));
-            specPow = 18.0; specStr = 0.025 + 0.055 * rippleMask;
+            specPow = 24.0 + sparkle * 40.0;
+            specStr = (0.03 + 0.08 * rCrest) * rippleMask + sparkle * 0.28;
           } else if (vMat > 3.5 && vMat < 4.5) {
             vec2 p = vWorldPos.xz;
             float w1 = sin(p.x * 0.85 + uTime * 1.5 + sin(p.y * 0.38) * 1.2);
