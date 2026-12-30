@@ -1870,7 +1870,8 @@ window.Sirah = window.Sirah || {};
         const dC = Math.hypot(player.x - mountCamel.x, player.z - mountCamel.z);
         if (state.mounted) {
           state.mounted = false;
-          player.x += Math.cos(player.facing) * 1.9; player.z -= Math.sin(player.facing) * 1.9;
+          const [dx, dz] = resolvePlayerCollision(player.x + Math.cos(player.facing) * 1.9, player.z - Math.sin(player.facing) * 1.9, 0.48);
+          player.x = dx; player.z = dz;
           player.y = getGroundY(player.x, player.z); cam.dist = 9.8;
           AudioEngine.tap(); showToast("Turun dari unta");
         } else if (dC < 4.8) {
@@ -2117,8 +2118,12 @@ window.Sirah = window.Sirah || {};
           }
         }
 
-        const nx = clamp(player.x + player.vx * dt, WORLD_MIN + 6, WORLD_MAX - 6);
-        const nz = clamp(player.z + player.vz * dt, WORLD_MIN + 6, WORLD_MAX - 6);
+        const colR = state.mounted ? 0.92 : 0.44;
+        let nx = clamp(player.x + player.vx * dt, WORLD_MIN + 6, WORLD_MAX - 6);
+        let nz = clamp(player.z + player.vz * dt, WORLD_MIN + 6, WORLD_MAX - 6);
+        [nx, nz] = resolvePlayerCollision(nx, nz, colR);
+        nx = clamp(nx, WORLD_MIN + 6, WORLD_MAX - 6);
+        nz = clamp(nz, WORLD_MIN + 6, WORLD_MAX - 6);
         if (seaDist(nx, nz) > 1.5) { player.x = nx; player.z = nz; }
         const rFoot = state.mounted ? 0.65 : 0.34;
         const gyC = getRenderGroundY(player.x, player.z);
