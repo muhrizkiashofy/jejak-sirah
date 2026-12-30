@@ -491,12 +491,31 @@ window.Sirah = window.Sirah || {};
           mb.box(0, 0.52, 0.24, 0.09, 0.76, 0.05, o.bot.map(v => v * 0.86), 0); // lipatan depan
           mb.cyl(0, 0.90, 0, 0.26, 0.255, 0.075, 12, belt, 0);    // sabuk pinggang
         } else {
-          mb.ellipsoid(0, 0.92, 0, 0.28, 0.15, 0.24, 10, 6, o.bot, 0);
-          mb.cyl(0, 0.92, 0, 0.26, 0.255, 0.075, 12, belt, 0);
+          const sirwal = [0.90, 0.88, 0.83];                     // celana dalam ¾ krem/putih gading
+          const foldDark = o.bot.map(v => v * 0.76);             // bayangan sela lipatan sarung
+
+          // 1. Pinggul, sabuk & tumpukan kain sarung di pangkal paha
+          mb.ellipsoid(0, 0.92, 0.02, 0.31, 0.16, 0.27, 10, 6, o.bot, 0);
+          mb.cyl(0, 0.92, 0, 0.265, 0.26, 0.075, 12, belt, 0);
+          // Lipatan depan sarung yang tersingkap di atas pelana
+          mb.ellipsoid(0, 0.88, 0.20, 0.28, 0.12, 0.18, 10, 5, o.bot, 0);
+          mb.ellipsoid(0, 0.82, 0.26, 0.22, 0.06, 0.10, 8, 4, foldDark, 0);
+
           [-1, 1].forEach(k => {
-            mb.tube([k * 0.17, 0.92, 0.02], [k * 0.50, 0.80, 0.36], 0.135, 0.10, o.bot, 0);
-            mb.tube([k * 0.50, 0.80, 0.36], [k * 0.54, 0.28, 0.28], 0.095, 0.068, o.bot, 0);
-            mb.ellipsoid(k * 0.54, 0.22, 0.35, 0.08, 0.055, 0.135, 7, 4, shoe, 0);
+            // 2. Kain sarung membungkus paha atas lalu terlipat rapi di atas lutut
+            mb.tube([k * 0.17, 0.90, 0.04], [k * 0.42, 0.83, 0.25], 0.155, 0.145, o.bot, 0);
+            // Gulungan lipatan sarung (efek kain ditarik/dilipat ke atas)
+            mb.ellipsoid(k * 0.43, 0.82, 0.26, 0.155, 0.075, 0.155, 9, 5, o.bot, 0);
+            mb.ellipsoid(k * 0.44, 0.77, 0.27, 0.145, 0.045, 0.145, 9, 4, foldDark, 0);
+            mb.ellipsoid(k * 0.45, 0.74, 0.28, 0.152, 0.038, 0.152, 9, 4, trim, 0); // border bawah sarung
+
+            // 3. Celana dalam (sirwal ¾) muncul dari bawah lipatan sarung sampai betis tengah
+            mb.tube([k * 0.45, 0.74, 0.28], [k * 0.52, 0.48, 0.30], 0.095, 0.076, sirwal, 0);
+            mb.ellipsoid(k * 0.52, 0.48, 0.30, 0.080, 0.026, 0.080, 8, 4, [0.80, 0.78, 0.72], 0); // keliman celana
+
+            // 4. Betis bawah warna kulit & sandal
+            mb.tube([k * 0.52, 0.48, 0.30], [k * 0.53, 0.25, 0.27], 0.056, 0.048, skin, 0);
+            mb.ellipsoid(k * 0.53, 0.22, 0.33, 0.078, 0.050, 0.130, 7, 4, shoe, 0);
           });
         }
 
