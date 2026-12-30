@@ -1047,8 +1047,8 @@
     }
     .logo-wrapper { width: 100%; overflow: visible; }
     .game-logo {
-      width: 450px; max-width: 135%; height: auto; display: block;
-      margin-left: -68px;
+      width: 310px; max-width: 100%; height: auto; display: block;
+      margin-left: 0;
       filter: drop-shadow(0 8px 22px rgba(0, 0, 0, 0.5));
       transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
     }
@@ -1132,13 +1132,13 @@
         background: linear-gradient(0deg, rgba(20,14,9,0.94) 0%, rgba(20,14,9,0.7) 55%, rgba(20,14,9,0.1) 100%);
       }
       .menu-container { max-width: 100%; padding: 24px; justify-content: flex-end; }
-      .game-logo { width: 340px; margin-left: -45px; }
+      .game-logo { width: 240px; margin-left: 0; }
       .menu-actions { max-width: 100%; }
     }
     @media (max-height: 540px) and (orientation: landscape) {
       #startScreen.modern-start-overlay { padding: 0; align-items: center; justify-content: flex-start; }
       .menu-container { max-width: 360px; padding: 14px 24px; justify-content: space-between; }
-      .game-logo { width: 250px; margin-left: -34px; }
+      .game-logo { width: 185px; margin-left: 0; }
       .menu-actions { gap: 7px; margin: 4px 0; max-width: 290px; }
       .btn-primary-game { padding: 10px 15px; font-size: 15px; border-radius: 13px; }
       .menu-card-item { padding: 7px 12px; font-size: 12.5px; border-radius: 11px; }
