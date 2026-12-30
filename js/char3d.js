@@ -174,11 +174,49 @@ function syncOccluders(list) {
   for (let i = list.length; i < occPool.length; i++) occPool[i].visible = false;
 }
 
+const SOLE_OFFSET = 0.08;
+let smoothPelvisOff = 0;
+function applyFootIK(getGroundY, playerY, dt, weight) {
+  if (!bones.LeftFoot || !bones.RightFoot || weight <= 0.01) return;
+  root.updateMatrixWorld(true);
+  const lf = pos(bones.LeftFoot.bone);
+  const rf = pos(bones.RightFoot.bone);
+  const gyL = getGroundY(lf.x, lf.z) + SOLE_OFFSET;
+  const gyR = getGroundY(rf.x, rf.z) + SOLE_OFFSET;
+
+  // Turunkan pinggul sedikit saat berdiri di lereng agar kaki bawah tetap menapak penuh
+  const minG = Math.min(gyL, gyR);
+  const maxG = Math.max(gyL, gyR);
+  const wantDrop = Math.min(0.06, Math.max(-0.26, minG - (playerY + SOLE_OFFSET) * 1.0));
+  const targetDrop = (maxG - minG > 0.01) ? wantDrop : 0;
+  smoothPelvisOff += (targetDrop - smoothPelvisOff) * Math.min(1, dt * 12);
+  root.position.y += smoothPelvisOff;
+  root.updateMatrixWorld(true);
+
+  const kneePole = new THREE.Vector3(0, 0.2, 1).applyQuaternion(root.quaternion);
+  const lf2 = pos(bones.LeftFoot.bone);
+  const rf2 = pos(bones.RightFoot.bone);
+  const targetL = lf2.clone();
+  const targetR = rf2.clone();
+  const diffL = gyL - lf2.y;
+  const diffR = gyR - rf2.y;
+
+  // Dorong kaki naik saat tenggelam, atau turunkan saat melayang di lereng miring
+  if (diffL > 0.005 || diffL < -0.015) {
+    targetL.y = gyL;
+    reach(["LeftUpLeg", "LeftLeg", "LeftFoot"], targetL, kneePole, weight);
+  }
+  if (diffR > 0.005 || diffR < -0.015) {
+    targetR.y = gyR;
+    reach(["RightUpLeg", "RightLeg", "RightFoot"], targetR, kneePole, weight);
+  }
+}
+
 window.SirahChar = {
   isReady: () => ready,
   kneel: () => kneelAt(m || 0),
   busy: () => ready && m !== null && m !== wantM,
-  sync({ cam, occluders = [], player, mounted, walkPhase, gait, time, isNight, visible }) {
+  sync({ cam, occluders = [], player, mounted, walkPhase, gait, time, isNight, visible, getGroundY }) {
     canvas.style.opacity = visible ? "1" : "0";
     if (!visible) return;
     syncOccluders(occluders);
@@ -240,6 +278,15 @@ window.SirahChar = {
       if (m > 0) {
         saved.clear();
         ridePose(m, toWorld, seatYaw);
+        renderer.render(scene, camera);
+        for (const [bone, q] of saved) bone.quaternion.copy(q);
+        return;
+      }
+
+      if (typeof getGroundY === "function") {
+        const ikWeight = 1 - Math.min(0.65, g * 0.55);
+        saved.clear();
+        applyFootIK(getGroundY, player.y, dt, ikWeight);
         renderer.render(scene, camera);
         for (const [bone, q] of saved) bone.quaternion.copy(q);
         return;

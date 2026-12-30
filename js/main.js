@@ -544,26 +544,36 @@ window.Sirah = window.Sirah || {};
       function drawCamelWithLegs(x, y, z, yaw, walkPhase, gait = 1, kneel = 0, ridden = false) {
         const sy = Math.sin(yaw), cy = Math.cos(yaw);
         const legOffsets = [[-0.34, 0.70, 0], [0.34, 0.70, Math.PI], [-0.34, -0.70, 0.5], [0.34, -0.70, Math.PI + 0.5]];
-        let baseY = y;
-        for (let i = 0; i < legOffsets.length; i++) {
-          const [lx, lz] = legOffsets[i];
+        const gYs = legOffsets.map(([lx, lz]) => {
           const gx = x + lx * cy + lz * sy, gz = z - lx * sy + lz * cy;
-          const gy = getGroundY(gx, gz);
-          if (gy > baseY) baseY = gy;
-        }
-        const by = baseY + Math.abs(Math.sin(walkPhase)) * 0.07 * gait - 0.85 * kneel; // tinggi badan mengikuti tanah tertinggi di bawah kaki
-        const hipY = by + 1.30; // pangkal kaki selalu menempel rapat ke badan unta
-        drawMesh(camelMesh, x, by, z, 0, yaw, 0, 1, 1, 1, 0);
-        drawMesh(ridden ? units.reinsRide : units.reinsIdle, x, by, z, 0, yaw, 0, 1, 1, 1, 0);
-        legOffsets.forEach(([lx, lz, off]) => {
+          return getGroundY(gx, gz);
+        });
+        const avgY = (gYs[0] + gYs[1] + gYs[2] + gYs[3]) * 0.25;
+        const maxY = Math.max(gYs[0], gYs[1], gYs[2], gYs[3]);
+        const baseY = lerp(avgY, maxY, 0.45);
+        const frontY = (gYs[0] + gYs[1]) * 0.5;
+        const backY = (gYs[2] + gYs[3]) * 0.5;
+        const leftY = (gYs[0] + gYs[2]) * 0.5;
+        const rightY = (gYs[1] + gYs[3]) * 0.5;
+        const pitch = clamp(Math.atan2(backY - frontY, 1.40), -0.28, 0.28) * (1 - kneel);
+        const roll = clamp(Math.atan2(leftY - rightY, 0.68), -0.22, 0.22) * (1 - kneel);
+
+        const by = baseY + Math.abs(Math.sin(walkPhase)) * 0.07 * gait - 0.85 * kneel;
+        const hipBaseY = by + 1.30;
+        drawMesh(camelMesh, x, by, z, pitch, yaw, roll, 1, 1, 1, 0);
+        drawMesh(ridden ? units.reinsRide : units.reinsIdle, x, by, z, pitch, yaw, roll, 1, 1, 1, 0);
+        legOffsets.forEach(([lx, lz, off], idx) => {
           const px = x + lx * cy + lz * sy, pz = z - lx * sy + lz * cy;
+          const hipY = hipBaseY + (lx * Math.sin(roll) - lz * Math.sin(pitch));
+          const footTargetY = gYs[idx];
           const up = Math.sin(walkPhase + off) * 0.45 * gait * (1 - kneel) - 0.95 * kneel;
-          const bend = Math.max(0, -Math.cos(walkPhase + off)) * 0.6 * gait * (1 - kneel); // lutut menekuk saat melangkah
+          const bend = Math.max(0, -Math.cos(walkPhase + off)) * 0.6 * gait * (1 - kneel);
           const low = up + bend + 2.5 * kneel;
-          // tarik sedikit titik lutut ke atas agar sambungan paha dan betis tidak bercelah
           const ky = -0.53 * Math.cos(up) - 0.055 * Math.sin(up), kz = -0.53 * Math.sin(up) + 0.055 * Math.cos(up);
+          const kneeY = hipY + ky;
+          const reachScale = kneel > 0.1 ? 1.08 : clamp((kneeY - footTargetY) / 0.72, 0.82, 1.45);
           drawMesh(units.legUp, px, hipY, pz, up, yaw, 0, 1, 1, 1, 0);
-          drawMesh(units.legLow, px + kz * sy, hipY + ky, pz + kz * cy, low, yaw, 0, 1, 1.08, 1, 0);
+          drawMesh(units.legLow, px + kz * sy, kneeY, pz + kz * cy, low, yaw, 0, 1, reachScale, 1, 0);
         });
       }
 
@@ -844,7 +854,8 @@ window.Sirah = window.Sirah || {};
             gait: gPlayer,
             time: state.time,
             isNight: th.isNight > 0.5,
-            visible: state.mode !== "start"
+            visible: state.mode !== "start",
+            getGroundY
           });
         }
 
@@ -2081,7 +2092,14 @@ window.Sirah = window.Sirah || {};
         const nx = clamp(player.x + player.vx * dt, WORLD_MIN + 6, WORLD_MAX - 6);
         const nz = clamp(player.z + player.vz * dt, WORLD_MIN + 6, WORLD_MAX - 6);
         if (seaDist(nx, nz) > 1.5) { player.x = nx; player.z = nz; }
-        player.y = getGroundY(player.x, player.z);
+        const rFoot = state.mounted ? 0.65 : 0.34;
+        const gyC = getGroundY(player.x, player.z);
+        const gyN = getGroundY(player.x, player.z - rFoot);
+        const gyS = getGroundY(player.x, player.z + rFoot);
+        const gyW = getGroundY(player.x - rFoot, player.z);
+        const gyE = getGroundY(player.x + rFoot, player.z);
+        const targetGroundY = Math.max(gyC, gyN, gyS, gyW, gyE) + (state.mounted ? 0.0 : 0.03);
+        player.y = lerp(player.y, targetGroundY, Math.min(1, dt * 16));
 
         AudioEngine.updateAmbience(player.x, player.y, player.z, state.timeIdx);
 
