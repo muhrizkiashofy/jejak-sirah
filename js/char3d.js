@@ -29,9 +29,9 @@ resize();
 let ready = false, mixer = null, g = 0, lastT = 0, hipH = 1;
 let m = null, seatX = 0, seatZ = 0; // m: 0 = di tanah, 1 = di pelana
 const SEAT_Y = 2.60;                // dudukan pelana (2.48) + tebal paha
-const MOUNT_TIME = 2.4;             // lama naik/turun dalam detik
+const MOUNT_TIME = 3.2;             // lama naik/turun dalam detik
 // Posisi genggaman tali kendali, relatif terhadap unta: [samping, di atas pelana, ke depan]
-const REIN = [0.13, 0.22, 0.50];
+const REIN = [0.13, 0.22, 0.42];
 const act = {};
 const bones = {};
 
@@ -111,10 +111,14 @@ function reach(names, goal, pole, weight) {
   aim(l, pos(e).sub(B2), A.clone().addScaledVector(dir, d).sub(B2), weight);
 }
 
+// Seberapa jauh unta berlutut: turun dulu, ditunggangi, lalu berdiri
+const kneelAt = (t) => smooth(0, 0.18, t) * (1 - smooth(0.72, 1, t));
+let wantM = 0;
+
 // Pose naik/duduk. toWorld mengubah koordinat unta ke dunia, m = 0..1
 function ridePose(m, toWorld, yawSeat) {
   root.updateMatrixWorld(true);
-  const y = SEAT_Y;
+  const y = SEAT_Y - 0.85 * kneelAt(m); // tinggi pelana saat ini
   const dirW = (x, yy, z) => new THREE.Vector3(x, yy, z).applyQuaternion(root.quaternion);
 
   // Badan condong ke depan saat memanjat
@@ -128,23 +132,25 @@ function ridePose(m, toWorld, yawSeat) {
   // Tangan: pegang pelana dulu, baru pindah ke tali kendali
   const wHand = smooth(0.03, 0.22, m);
   const [rx, ry, rz] = REIN;
-  const lh = kf(m, [[0.2, [0.45, 2.05, 0.25]], [0.4, [0.35, y, 0.35]], [0.72, [0.2, y + 0.1, 0.45]], [0.95, [rx, y + ry, rz]]]);
-  const rh = kf(m, [[0.2, [0.45, 2.05, -0.2]], [0.4, [0.35, y, -0.3]], [0.62, [0.25, y + 0.05, -0.1]], [0.95, [-rx, y + ry, rz]]]);
+  const lh = kf(m, [[0.2, [0.52, y + 0.05, 0.25]], [0.4, [0.4, y, 0.35]], [0.72, [0.2, y + 0.15, 0.4]], [0.95, [rx, y + ry, rz]]]);
+  const rh = kf(m, [[0.2, [0.52, y + 0.05, -0.2]], [0.4, [0.4, y, -0.3]], [0.62, [0.25, y + 0.1, -0.2]], [0.95, [-rx, y + ry, rz]]]);
   reach(["LeftArm", "LeftForeArm", "LeftHand"], toWorld(lh), dirW(0.7, -0.6, -0.4), wHand);
   reach(["RightArm", "RightForeArm", "RightHand"], toWorld(rh), dirW(-0.7, -0.6, -0.4), wHand);
 
   // Kaki: kiri menapak pijakan, kanan diayun melewati punggung unta
   const wLeg = smooth(0.18, 0.3, m);
-  const lf = kf(m, [[0.22, [0.95, 0.1, 0.15]], [0.4, [0.65, y - 1.0, 0.15]], [0.72, [0.6, y - 0.8, 0.2]], [1, [0.6, y - 0.65, 0.4]]]);
-  const rf = kf(m, [[0.25, [0.95, 0.1, -0.15]], [0.52, [0.95, y - 0.9, -0.35]], [0.68, [0.1, y + 0.5, -0.9]], [0.82, [-0.6, y - 0.2, -0.25]], [1, [-0.6, y - 0.65, 0.4]]]);
-  reach(["LeftUpLeg", "LeftLeg", "LeftFoot"], toWorld(lf), dirW(0.7, 0.2, 1), wLeg);
-  reach(["RightUpLeg", "RightLeg", "RightFoot"], toWorld(rf), dirW(-0.7, 0.2, 1), wLeg);
+  const lf = kf(m, [[0.22, [0.95, 0.1, 0.15]], [0.4, [0.68, y - 0.85, 0.15]], [0.72, [0.66, y - 0.75, 0.2]], [1, [0.64, y - 0.68, 0.35]]]);
+  const rf = kf(m, [[0.25, [0.95, 0.1, -0.15]], [0.52, [0.95, y - 0.8, -0.4]], [0.68, [0.1, y + 0.6, -0.95]], [0.82, [-0.75, y - 0.1, -0.3]], [1, [-0.64, y - 0.68, 0.35]]]);
+  reach(["LeftUpLeg", "LeftLeg", "LeftFoot"], toWorld(lf), dirW(1, 0.4, 0.6), wLeg);
+  reach(["RightUpLeg", "RightLeg", "RightFoot"], toWorld(rf), dirW(-1, 0.4, 0.6), wLeg);
 }
 
 let seatYaw = 0, lastGroundX = 0, lastGroundZ = 0;
 
 window.SirahChar = {
   isReady: () => ready,
+  kneel: () => kneelAt(m || 0),
+  busy: () => ready && m !== null && m !== wantM,
   sync({ cam, player, mounted, walkPhase, gait, time, isNight, visible }) {
     canvas.style.opacity = visible ? "1" : "0";
     if (!visible) return;
@@ -158,7 +164,8 @@ window.SirahChar = {
     lastT = time;
 
     if (ready) {
-      if (m === null) m = mounted ? 1 : 0;
+      wantM = mounted ? 1 : 0;
+      if (m === null) m = wantM;
       m = Math.min(1, Math.max(0, m + (mounted ? dt : -dt) / MOUNT_TIME));
       if (mounted) { seatX = player.x; seatZ = player.z; seatYaw = player.facing; }
       if (m === 0) { lastGroundX = player.x; lastGroundZ = player.z; }
@@ -174,8 +181,9 @@ window.SirahChar = {
         root.rotation.y = player.facing;
       } else {
         // Jalur pinggul: berdiri di samping -> menarik badan -> melangkahi -> duduk
+        const y = SEAT_Y - 0.85 * kneelAt(m);
         const hip = toWorld(kf(m, [[0, [0.95, hipH, 0]], [0.22, [0.95, hipH - 0.1, 0]],
-          [0.52, [0.82, SEAT_Y - 0.05, 0]], [0.72, [0.4, SEAT_Y + 0.4, 0]], [1, [0, SEAT_Y, 0]]]));
+          [0.52, [0.82, y - 0.05, 0]], [0.72, [0.4, y + 0.45, 0]], [1, [0, y, 0]]]));
         // Sambungkan mulus dari/ke posisi pemain di tanah
         const off = 1 - smooth(0, 0.18, m);
         const gx = mounted ? lastGroundX : player.x, gz = mounted ? lastGroundZ : player.z;

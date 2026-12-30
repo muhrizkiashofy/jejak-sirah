@@ -485,11 +485,20 @@ window.Sirah = window.Sirah || {};
         gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
       }
 
-      function drawCamelWithLegs(x, y, z, yaw, walkPhase, gait = 1) {
-        drawMesh(camelMesh, x, y + Math.abs(Math.sin(walkPhase)) * 0.07 * gait, z, 0, yaw, 0, 1, 1, 1, 0);
-        const sy = Math.sin(yaw), cy = Math.cos(yaw);
+      function drawCamelWithLegs(x, y, z, yaw, walkPhase, gait = 1, kneel = 0, ridden = false) {
+        const by = y + Math.abs(Math.sin(walkPhase)) * 0.07 * gait - 0.85 * kneel; // tinggi badan
+        drawMesh(camelMesh, x, by, z, 0, yaw, 0, 1, 1, 1, 0);
+        drawMesh(ridden ? units.reinsRide : units.reinsIdle, x, by, z, 0, yaw, 0, 1, 1, 1, 0);
+        const sy = Math.sin(yaw), cy = Math.cos(yaw), hipY = y + 1.30 - 0.85 * kneel;
         [[-0.34, 0.70, 0], [0.34, 0.70, Math.PI], [-0.34, -0.70, 0.5], [0.34, -0.70, Math.PI + 0.5]].forEach(([lx, lz, off]) => {
-          drawMesh(units.leg, x + lx * cy + lz * sy, y + 1.30, z - lx * sy + lz * cy, Math.sin(walkPhase + off) * 0.52 * gait, yaw, 0, 1, 1, 1, 0);
+          const px = x + lx * cy + lz * sy, pz = z - lx * sy + lz * cy;
+          const up = Math.sin(walkPhase + off) * 0.45 * gait * (1 - kneel) - 0.95 * kneel;
+          const bend = Math.max(0, -Math.cos(walkPhase + off)) * 0.6 * gait * (1 - kneel); // lutut menekuk saat melangkah
+          const low = up + bend + 2.5 * kneel;
+          // posisi lutut mengikuti putaran paha
+          const ky = -0.58 * Math.cos(up) - 0.055 * Math.sin(up), kz = -0.58 * Math.sin(up) + 0.055 * Math.cos(up);
+          drawMesh(units.legUp, px, hipY, pz, up, yaw, 0, 1, 1, 1, 0);
+          drawMesh(units.legLow, px + kz * sy, hipY + ky, pz + kz * cy, low, yaw, 0, 1, 1, 1, 0);
         });
       }
 
@@ -647,12 +656,13 @@ window.Sirah = window.Sirah || {};
           ? (state.mounted ? (Math.hypot(player.vx, player.vz) > 4 ? 1.3 : 1) : (Math.hypot(player.vx, player.vz) > 2.4 ? 1.25 : 0.85))
           : 0;
 
+        const kneel = glbReady ? window.SirahChar.kneel() : 0;
         if (state.mounted) {
           mountCamel.x = player.x; mountCamel.z = player.z; mountCamel.y = player.y; mountCamel.yaw = player.facing;
-          drawCamelWithLegs(mountCamel.x, mountCamel.y, mountCamel.z, mountCamel.yaw, player.walk, gPlayer);
+          drawCamelWithLegs(mountCamel.x, mountCamel.y, mountCamel.z, mountCamel.yaw, player.walk, gPlayer, kneel, true);
           if (!glbReady) drawHuman(state.outfit, player.x, player.y + 2.38 + Math.abs(Math.sin(player.walk)) * 0.07 * gPlayer, player.z, player.facing, player.walk, gPlayer, true, state.time);
         } else {
-          if (isVisible(mountCamel.x, mountCamel.z, cullDist, fnx, fnz)) drawCamelWithLegs(mountCamel.x, mountCamel.y, mountCamel.z, mountCamel.yaw, 0, 0);
+          if (isVisible(mountCamel.x, mountCamel.z, cullDist, fnx, fnz)) drawCamelWithLegs(mountCamel.x, mountCamel.y, mountCamel.z, mountCamel.yaw, 0, 0, kneel);
           if (!glbReady) drawHuman(state.outfit, player.x, player.y, player.z, player.facing, player.walk, gPlayer, false, state.time);
         }
 
@@ -1678,6 +1688,7 @@ window.Sirah = window.Sirah || {};
           player.y = getGroundY(player.x, player.z); cam.dist = 9.8;
           AudioEngine.tap(); showToast("Turun dari unta");
         } else if (dC < 4.8) {
+          player.x = mountCamel.x; player.z = mountCamel.z; player.y = mountCamel.y; player.facing = mountCamel.yaw;
           state.mounted = true; cam.dist = Math.max(cam.dist, 12.6);
           AudioEngine.tap(); showToast("Menunggang unta!");
         } else {
@@ -1882,6 +1893,7 @@ window.Sirah = window.Sirah || {};
           else { tvx = dx / d * speed; tvz = dz / d * speed; }
         }
 
+        if (window.SirahChar && window.SirahChar.busy()) { tvx = tvz = 0; player.vx = player.vz = 0; }
         player.vx = lerp(player.vx, tvx, Math.min(1, dt * 7.5));
         player.vz = lerp(player.vz, tvz, Math.min(1, dt * 7.5));
         const sp = Math.hypot(player.vx, player.vz);

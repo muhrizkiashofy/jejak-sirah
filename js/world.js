@@ -547,8 +547,12 @@ window.Sirah = window.Sirah || {};
         mb.ellipsoid(0, 2.02, -0.06, 0.37, 0.46, 0.56, 12, 8, furSoft, 0);  // punuk halus
 
         // Leher melengkung elegan + bulu tipis pangkal leher
-        mb.tube([0, 1.56, 0.84], [0, 1.44, 1.38], 0.26, 0.175, fur, 0);
-        mb.tube([0, 1.44, 1.38], [0, 1.88, 1.76], 0.175, 0.135, fur, 0);
+        mb.tube([0, 1.62, 0.80], [0, 1.44, 1.38], 0.33, 0.19, fur, 0);
+        mb.tube([0, 1.44, 1.38], [0, 1.88, 1.76], 0.19, 0.14, fur, 0);
+        mb.ellipsoid(0, 1.44, 1.38, 0.19, 0.19, 0.19, 9, 6, fur, 0);        // sambungan leher bawah
+        mb.ellipsoid(0, 1.88, 1.76, 0.14, 0.14, 0.14, 8, 5, fur, 0);        // sambungan leher atas
+        // Surai tipis di bawah leher
+        [[1.30, 1.22], [1.34, 1.40], [1.48, 1.55], [1.66, 1.67]].forEach(([y, z]) => mb.ellipsoid(0, y, z, 0.07, 0.15, 0.09, 7, 5, dark, 0));
         mb.tube([0, 1.88, 1.76], [0, 2.52, 1.92], 0.135, 0.115, fur, 0);
         mb.tube([0, 1.68, 1.46], [0, 2.18, 1.76], 0.06, 0.045, dark, 0);
 
@@ -568,8 +572,14 @@ window.Sirah = window.Sirah || {};
         mb.cyl(0, 2.52, 2.34, 0.105, 0.105, 0.045, 9, leather, 0);
         [-1, 1].forEach(k => {
           mb.tube([k * 0.10, 2.54, 2.32], [k * 0.24, 2.02, 1.62], 0.018, 0.016, leather, 0);
-          mb.tube([k * 0.24, 2.02, 1.62], [k * 0.28, 2.42, 0.34], 0.018, 0.016, leather, 0);
         });
+
+        // Otot bahu & paha belakang
+        [-1, 1].forEach(k => {
+          mb.ellipsoid(k * 0.29, 1.45, 0.64, 0.21, 0.38, 0.29, 9, 7, fur, 0);
+          mb.ellipsoid(k * 0.28, 1.45, -0.64, 0.22, 0.36, 0.33, 9, 7, fur, 0);
+        });
+        mb.ellipsoid(0, 2.10, -0.50, 0.20, 0.16, 0.30, 8, 6, fur, 0);       // pinggul atas
 
         // Ekor dengan rumbai rambut gelap
         mb.tube([0, 1.68, -0.96], [0, 1.12, -1.14], 0.048, 0.028, fur, 0);
@@ -588,12 +598,22 @@ window.Sirah = window.Sirah || {};
       }
 
       function buildUnits() {
-        const legMb = new MB();
-        legMb.tube([0, 0, 0], [0, -0.58, 0.055], 0.155, 0.082, [0.70, 0.53, 0.35], 0);
-        legMb.ellipsoid(0, -0.58, 0.065, 0.092, 0.082, 0.095, 8, 5, [0.46, 0.33, 0.21], 0); // sendi lutut
-        legMb.tube([0, -0.60, 0.055], [0, -1.16, 0], 0.072, 0.058, [0.64, 0.47, 0.30], 0);
-        legMb.ellipsoid(0, -1.19, 0.01, 0.08, 0.045, 0.09, 7, 4, [0.50, 0.36, 0.23], 0);    // pergelangan
-        legMb.ellipsoid(0, -1.24, 0.045, 0.145, 0.062, 0.175, 9, 5, [0.34, 0.24, 0.16], 0); // bantalan telapak
+        // Kaki dua ruas supaya lutut bisa ditekuk (unta berlutut)
+        const legUpMb = new MB();
+        legUpMb.ellipsoid(0, -0.06, 0, 0.15, 0.27, 0.19, 9, 6, [0.71, 0.54, 0.36], 0);   // paha
+        legUpMb.tube([0, -0.10, 0], [0, -0.58, 0.055], 0.13, 0.075, [0.70, 0.53, 0.35], 0);
+        legUpMb.ellipsoid(0, -0.58, 0.065, 0.098, 0.09, 0.10, 8, 5, [0.46, 0.33, 0.21], 0); // sendi lutut
+        const legLowMb = new MB(); // titik nol = lutut
+        legLowMb.tube([0, -0.02, 0], [0, -0.58, -0.055], 0.068, 0.052, [0.64, 0.47, 0.30], 0);
+        legLowMb.ellipsoid(0, -0.61, -0.045, 0.08, 0.05, 0.09, 7, 4, [0.50, 0.36, 0.23], 0);  // pergelangan
+        legLowMb.ellipsoid(0, -0.66, -0.01, 0.145, 0.062, 0.175, 9, 5, [0.34, 0.24, 0.16], 0); // bantalan telapak
+
+        // Tali kendali: digenggam penunggang, atau tersampir di pelana
+        const reins = (end) => {
+          const mb = new MB();
+          [-1, 1].forEach(k => mb.tube([k * 0.24, 2.02, 1.62], [k * end[0], end[1], end[2]], 0.018, 0.016, [0.30, 0.19, 0.11], 0));
+          return mb.build();
+        };
 
         const scrollMb = new MB();
         scrollMb.box(0, 0, 0, 0.80, 0.14, 0.46, [0.96, 0.91, 0.80], 2.0);
@@ -607,7 +627,7 @@ window.Sirah = window.Sirah || {};
         gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
         gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, 1,1, -1,-1, 1,1, -1,1]), gl.STATIC_DRAW);
 
-        return { leg: legMb.build(), scroll: scrollMb.build(), beacon: beaconMb.build(), quadBuf };
+        return { legUp: legUpMb.build(), legLow: legLowMb.build(), reinsRide: reins([0.13, 2.80, 0.48]), reinsIdle: reins([0.28, 2.42, 0.34]), scroll: scrollMb.build(), beacon: beaconMb.build(), quadBuf };
       }
 
       const actorParts = {};
