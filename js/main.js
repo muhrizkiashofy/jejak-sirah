@@ -2028,12 +2028,10 @@ window.Sirah = window.Sirah || {};
       function update(dt) {
         state.time += dt;
 
-        if (state.quality === "normal") {
-          for (let i = footprints.length - 1; i >= 0; i--) { footprints[i].life -= dt; if (footprints[i].life <= 0) footprints.splice(i, 1); }
-          for (let i = dust.length - 1; i >= 0; i--) {
-            const p = dust[i]; p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
-            if (p.life <= 0) dust.splice(i, 1);
-          }
+        for (let i = footprints.length - 1; i >= 0; i--) { footprints[i].life -= dt; if (footprints[i].life <= 0) footprints.splice(i, 1); }
+        for (let i = dust.length - 1; i >= 0; i--) {
+          const p = dust[i]; p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+          if (p.life <= 0) dust.splice(i, 1);
         }
 
         if (state.mode === "start") {
