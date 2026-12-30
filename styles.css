@@ -1145,6 +1145,57 @@
       .credit-text { font-size: 10.5px; }
     }
 
+    /* Visual Guide Grid */
+    .guide-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-top: 14px;
+    }
+    @media (max-width: 500px) { .guide-grid { grid-template-columns: 1fr; } }
+    .guide-item {
+      display: flex;
+      gap: 11px;
+      padding: 12px;
+      border-radius: 14px;
+      background: rgba(128, 128, 128, 0.10);
+      border: 1px solid var(--glass-border);
+    }
+    .guide-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 11px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .guide-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+    .guide-desc {
+      margin-top: 3px;
+      font-size: 11.5px;
+      line-height: 1.48;
+      color: var(--text-secondary);
+    }
+    .guide-desc kbd {
+      display: inline-block;
+      padding: 1px 5px;
+      margin: 0 1px;
+      border-radius: 5px;
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid var(--glass-border-strong);
+      font-family: ui-monospace, SFMono-Regular, monospace;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
     #webglFallback {
       position: fixed; inset: 0; z-index: 100; background: #161820; color: #f7f1e6;
       display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center; font-family: var(--font-serif);
