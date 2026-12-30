@@ -424,6 +424,7 @@ window.Sirah = window.Sirah || {};
       /* Pre-allocated render arrays */
       const mProj = M4.create(), mView = M4.create(), mViewRot = M4.create(), mVP = M4.create();
       const mModel = M4.create(), mNorm = new Float32Array(9);
+      const mRoot = M4.create(), mHead = M4.create(), mLimb = M4.create(), mSub = M4.create(), mLocal = M4.create();
       const flatRoads = new Float32Array(40);
       const lightArr = new Float32Array(16);
       const footprints = [];
@@ -489,6 +490,60 @@ window.Sirah = window.Sirah || {};
         const sy = Math.sin(yaw), cy = Math.cos(yaw);
         [[-0.34, 0.70, 0], [0.34, 0.70, Math.PI], [-0.34, -0.70, 0.5], [0.34, -0.70, Math.PI + 0.5]].forEach(([lx, lz, off]) => {
           drawMesh(units.leg, x + lx * cy + lz * sy, y + 1.30, z - lx * sy + lz * cy, Math.sin(walkPhase + off) * 0.52 * gait, yaw, 0, 1, 1, 1, 0);
+        });
+      }
+
+      function drawPart(mesh, mat) {
+        M4.normalFromMat4(mNorm, mat);
+        gl.uniformMatrix4fv(uWorld.uModel, false, mat);
+        gl.uniformMatrix3fv(uWorld.uNormalMat, false, mNorm);
+        gl.uniform1f(uWorld.uSway, 0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buf);
+        gl.enableVertexAttribArray(uWorld.aPos); gl.vertexAttribPointer(uWorld.aPos, 3, gl.FLOAT, false, 40, 0);
+        gl.enableVertexAttribArray(uWorld.aNorm); gl.vertexAttribPointer(uWorld.aNorm, 3, gl.FLOAT, false, 40, 12);
+        gl.enableVertexAttribArray(uWorld.aColor); gl.vertexAttribPointer(uWorld.aColor, 3, gl.FLOAT, false, 40, 24);
+        gl.enableVertexAttribArray(uWorld.aMat); gl.vertexAttribPointer(uWorld.aMat, 1, gl.FLOAT, false, 40, 36);
+        gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+      }
+
+      function drawHuman(id, x, y, z, yaw, walkPhase, gait, sit, time) {
+        const parts = getOutfitParts(id);
+        const breath = Math.sin(time * 2.2) * 0.015;
+        const hipY = sit ? y : y + 0.74 + Math.abs(Math.sin(walkPhase)) * 0.06 * gait + breath;
+        const bodyTilt = sit ? 0 : Math.sin(walkPhase) * 0.04 * gait;
+        const headYaw = sit ? Math.sin(time * 0.9) * 0.08 : (gait > 0.1 ? 0 : Math.sin(time * 0.7) * 0.16);
+
+        // Badan
+        M4.trs(mRoot, x, hipY, z, gait > 0.1 ? 0.06 * gait : 0, yaw, bodyTilt, 1, 1, 1);
+        drawPart(parts.body, mRoot);
+
+        // Kepala
+        M4.trs(mLocal, 0, 0.58, 0, breath * 1.4, headYaw, 0, 1, 1, 1);
+        M4.multiply(mHead, mRoot, mLocal);
+        drawPart(parts.head, mHead);
+
+        // Lengan Kiri & Kanan
+        const armSwing = sit ? -0.45 : Math.sin(walkPhase) * 0.55 * gait;
+        const elbowBend = sit ? -0.55 : -0.18 - Math.abs(Math.sin(walkPhase)) * 0.25 * gait;
+        [[-0.28, parts.lArmL, 1], [0.28, parts.lArmR, -1]].forEach(([sx, lArm, dir]) => {
+          M4.trs(mLocal, sx, 0.48, 0, sit ? armSwing : armSwing * dir, 0, sx < 0 ? 0.08 : -0.08, 1, 1, 1);
+          M4.multiply(mLimb, mRoot, mLocal);
+          drawPart(parts.uArm, mLimb);
+          M4.trs(mLocal, 0, -0.28, 0, elbowBend, 0, 0, 1, 1, 1);
+          M4.multiply(mSub, mLimb, mLocal);
+          drawPart(lArm, mSub);
+        });
+
+        // Paha & Betis Kiri & Kanan
+        [[-0.11, 1], [0.11, -1]].forEach(([lx, dir]) => {
+          const hipAng = sit ? -1.15 : Math.sin(walkPhase) * 0.62 * gait * dir;
+          const kneeAng = sit ? 1.25 : Math.max(0, -Math.sin(walkPhase * dir) * 0.55 * gait);
+          M4.trs(mLocal, lx, 0, 0, hipAng, 0, 0, 1, 1, 1);
+          M4.multiply(mLimb, mRoot, mLocal);
+          drawPart(parts.thigh, mLimb);
+          M4.trs(mLocal, 0, -0.34, 0, kneeAng, 0, 0, 1, 1, 1);
+          M4.multiply(mSub, mLimb, mLocal);
+          drawPart(parts.shin, mSub);
         });
       }
 
@@ -588,15 +643,14 @@ window.Sirah = window.Sirah || {};
 
         // Mountable Camel + Santri Player
         if (state.mounted) {
+          const g = player.moving ? (Math.hypot(player.vx, player.vz) > 4 ? 1.3 : 1) : 0;
           mountCamel.x = player.x; mountCamel.z = player.z; mountCamel.y = player.y; mountCamel.yaw = player.facing;
-          drawCamelWithLegs(mountCamel.x, mountCamel.y, mountCamel.z, mountCamel.yaw, player.walk, player.moving ? (Math.hypot(player.vx, player.vz) > 4 ? 1.3 : 1) : 0);
-          const sway = player.moving ? Math.sin(player.walk) * 0.05 : 0;
-          drawMesh(getOutfitMesh(state.outfit, true), player.x, player.y + 1.62 + (player.moving ? Math.abs(Math.sin(player.walk)) * 0.07 : 0), player.z, 0, player.facing, sway * 0.4, 1, 1, 1, 0);
+          drawCamelWithLegs(mountCamel.x, mountCamel.y, mountCamel.z, mountCamel.yaw, player.walk, g);
+          drawHuman(state.outfit, player.x, player.y + 2.38 + Math.abs(Math.sin(player.walk)) * 0.07 * g, player.z, player.facing, player.walk, g, true, state.time);
         } else {
           if (isVisible(mountCamel.x, mountCamel.z, cullDist, fnx, fnz)) drawCamelWithLegs(mountCamel.x, mountCamel.y, mountCamel.z, mountCamel.yaw, 0, 0);
-          const bob = player.moving ? Math.abs(Math.sin(player.walk)) * 0.12 : Math.sin(state.time * 2.2) * 0.02;
-          const tilt = player.moving ? Math.sin(player.walk) * 0.05 : 0;
-          drawMesh(getOutfitMesh(state.outfit), player.x, player.y + bob, player.z, 0, player.facing, tilt, 1, 1, 1, 0);
+          const g = player.moving ? (Math.hypot(player.vx, player.vz) > 2.4 ? 1.25 : 0.85) : 0;
+          drawHuman(state.outfit, player.x, player.y, player.z, player.facing, player.walk, g, false, state.time);
         }
 
         // Scrolls
@@ -611,7 +665,7 @@ window.Sirah = window.Sirah || {};
         for (let i = 0; i < MATERI.npcs.length; i++) {
           const n = MATERI.npcs[i];
           if (isVisible(n.x, n.z, cullDist, fnx, fnz)) {
-            drawMesh(getOutfitMesh(n.outfit), n.x, getGroundY(n.x, n.z) + Math.sin(state.time * 2.0 + i) * 0.02, n.z, 0, Math.atan2(player.x - n.x, player.z - n.z), 0, 1, 1, 1, 0);
+            drawHuman(n.outfit, n.x, getGroundY(n.x, n.z), n.z, Math.atan2(player.x - n.x, player.z - n.z), 0, 0, false, state.time + i * 1.7);
           }
         }
 

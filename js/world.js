@@ -610,123 +610,102 @@ window.Sirah = window.Sirah || {};
         return { leg: legMb.build(), scroll: scrollMb.build(), beacon: beaconMb.build(), quadBuf };
       }
 
-      const actorMeshes = {};
-      function getOutfitMesh(id, sit) {
-        const key = sit ? id + "_duduk" : id;
-        if (actorMeshes[key]) return actorMeshes[key];
+      const actorParts = {};
+      function getOutfitParts(id) {
+        if (actorParts[id]) return actorParts[id];
         const o = MATERI.outfits.find(x => x.id === id) || MATERI.outfits[0];
-        const mb = new MB();
-        const skin = [0.80, 0.62, 0.46];
-        const shoe = [0.22, 0.15, 0.10];
-        const hair = [0.12, 0.09, 0.07];
-        const belt = o.sash ? o.sash.map(v => v * 0.85) : [0.22, 0.16, 0.11];
-        const trim = o.bot.map(v => Math.min(1, v * 0.72 + 0.14));
+        const skin = [0.88, 0.71, 0.56];
+        const blush = [0.91, 0.58, 0.54];
+        const eyeCol = [0.09, 0.07, 0.07];
+        const shine = [0.98, 0.97, 0.95];
+        const shoe = [0.24, 0.16, 0.12];
+        const robeBot = o.id === "ustadz" || o.id === "musafir" || o.id === "malam";
 
-        // 1. Bagian bawah (sandal kulit, sarung/jubah berlipat & border bawah)
-        if (!sit) {
-          [-1, 1].forEach(k => {
-            mb.ellipsoid(k * 0.135, 0.065, 0.04, 0.085, 0.055, 0.145, 7, 4, shoe, 0);
-          });
-          mb.cyl(0, 0.12, 0, 0.31, 0.255, 0.82, 12, o.bot, 0);
-          mb.cyl(0, 0.12, 0, 0.314, 0.305, 0.075, 12, trim, 0);   // list bawah sarung
-          mb.box(0, 0.52, 0.24, 0.09, 0.76, 0.05, o.bot.map(v => v * 0.86), 0); // lipatan depan
-          mb.cyl(0, 0.90, 0, 0.26, 0.255, 0.075, 12, belt, 0);    // sabuk pinggang
+        // 1. BADAN (origin y=0 di pinggul; dunia y=0.74 -> bahu 1.22 [+0.48], leher 1.32 [+0.58])
+        const bodyMb = new MB();
+        bodyMb.ellipsoid(0, 0.03, 0, 0.24, 0.14, 0.19, 10, 6, o.bot, 0);
+        bodyMb.ellipsoid(0, 0.30, 0, 0.25, 0.27, 0.20, 10, 7, o.top, 0);
+        if (robeBot) {
+          bodyMb.cyl(0, -0.30, 0, 0.31, 0.23, 0.44, 12, o.top, 0);
+          bodyMb.ellipsoid(0, -0.30, 0, 0.31, 0.04, 0.29, 12, 4, o.top, 0);
         } else {
-          const sirwal = [0.90, 0.88, 0.83];                     // celana dalam ¾ krem/putih gading
-          const foldDark = o.bot.map(v => v * 0.76);             // bayangan sela lipatan sarung
-
-          // 1. Pinggul, sabuk & tumpukan kain sarung di pangkal paha
-          mb.ellipsoid(0, 0.92, 0.02, 0.31, 0.16, 0.27, 10, 6, o.bot, 0);
-          mb.cyl(0, 0.92, 0, 0.265, 0.26, 0.075, 12, belt, 0);
-          // Lipatan depan sarung yang tersingkap di atas pelana
-          mb.ellipsoid(0, 0.88, 0.20, 0.28, 0.12, 0.18, 10, 5, o.bot, 0);
-          mb.ellipsoid(0, 0.82, 0.26, 0.22, 0.06, 0.10, 8, 4, foldDark, 0);
-
-          [-1, 1].forEach(k => {
-            // 2. Kain sarung membungkus paha atas lalu terlipat rapi di atas lutut
-            mb.tube([k * 0.17, 0.90, 0.04], [k * 0.42, 0.83, 0.25], 0.155, 0.145, o.bot, 0);
-            // Gulungan lipatan sarung (efek kain ditarik/dilipat ke atas)
-            mb.ellipsoid(k * 0.43, 0.82, 0.26, 0.155, 0.075, 0.155, 9, 5, o.bot, 0);
-            mb.ellipsoid(k * 0.44, 0.77, 0.27, 0.145, 0.045, 0.145, 9, 4, foldDark, 0);
-            mb.ellipsoid(k * 0.45, 0.74, 0.28, 0.152, 0.038, 0.152, 9, 4, trim, 0); // border bawah sarung
-
-            // 3. Celana dalam (sirwal ¾) muncul dari bawah lipatan sarung sampai betis tengah
-            mb.tube([k * 0.45, 0.74, 0.28], [k * 0.52, 0.48, 0.30], 0.095, 0.076, sirwal, 0);
-            mb.ellipsoid(k * 0.52, 0.48, 0.30, 0.080, 0.026, 0.080, 8, 4, [0.80, 0.78, 0.72], 0); // keliman celana
-
-            // 4. Betis bawah warna kulit & sandal
-            mb.tube([k * 0.52, 0.48, 0.30], [k * 0.53, 0.25, 0.27], 0.056, 0.048, skin, 0);
-            mb.ellipsoid(k * 0.53, 0.22, 0.33, 0.078, 0.050, 0.130, 7, 4, shoe, 0);
-          });
+          bodyMb.cyl(0, -0.22, 0, 0.27, 0.22, 0.36, 12, o.top, 0);
+          bodyMb.ellipsoid(0, -0.22, 0, 0.27, 0.04, 0.25, 12, 4, o.top, 0);
         }
-
-        // 2. Torso lebih tegap, bahu rata & kerah baju koko/jubah
-        mb.cyl(0, 0.94, 0, 0.24, 0.27, 0.44, 12, o.top, 0);
-        mb.ellipsoid(0, 1.38, 0, 0.31, 0.16, 0.20, 12, 6, o.top, 0);        // bahu menyatu
-        mb.cyl(0, 1.48, 0, 0.115, 0.105, 0.07, 10, o.top.map(v => v * 0.92), 0); // kerah
-        mb.box(0, 1.35, 0.19, 0.045, 0.26, 0.04, o.sash || o.top.map(v => v * 0.82), 0); // plaket dada
         if (o.sash) {
-          mb.box(-0.14, 1.24, 0.18, 0.085, 0.46, 0.065, o.sash, 0);
-          mb.box(0.14, 1.24, 0.18, 0.085, 0.46, 0.065, o.sash, 0);
-        }
-
-        // 3. Lengan tersambung (bahu -> siku -> tangan kulit)
-        [-1, 1].forEach(k => {
-          const elbowZ = (o.prop === "book" && k < 0) || (o.prop === "lantern" && k > 0) ? 0.10 : 0.04;
-          const handZ  = (o.prop === "book" && k < 0) ? 0.24 : (o.prop === "staff" || o.prop === "lantern") && k > 0 ? 0.16 : 0.08;
-          const handY  = (o.prop === "book" && k < 0) ? 1.06 : 0.94;
-          mb.tube([k * 0.26, 1.40, 0], [k * 0.31, 1.16, elbowZ], 0.088, 0.072, o.top, 0);
-          mb.tube([k * 0.31, 1.16, elbowZ], [k * 0.29, handY, handZ], 0.070, 0.056, o.top, 0);
-          mb.ellipsoid(k * 0.29, handY - 0.04, handZ + 0.01, 0.052, 0.058, 0.048, 7, 5, skin, 0);
-        });
-
-        // Properti karakter
-        if (o.prop === "staff") mb.cyl(0.32, sit ? 0.55 : 0.0, 0.17, 0.024, 0.028, 1.66, 7, [0.40, 0.25, 0.13], 0);
-        if (o.prop === "book") {
-          mb.box(-0.27, 1.06, 0.28, 0.20, 0.25, 0.055, [0.46, 0.24, 0.14], 0);
-          mb.box(-0.27, 1.06, 0.28, 0.18, 0.23, 0.062, [0.88, 0.72, 0.34], 1.0);
+          bodyMb.box(-0.11, 0.22, 0.17, 0.085, 0.50, 0.06, o.sash, 0);
+          bodyMb.box(0.11, 0.22, 0.17, 0.085, 0.50, 0.06, o.sash, 0);
+          bodyMb.cyl(0, 0.05, 0, 0.255, 0.255, 0.07, 10, o.sash, 0);
         }
         if (o.prop === "bag") {
-          mb.box(0.24, 0.98, 0.14, 0.16, 0.20, 0.10, [0.38, 0.24, 0.14], 0);
-          mb.tube([-0.16, 1.48, 0.05], [0.24, 1.04, 0.14], 0.022, 0.022, [0.32, 0.20, 0.12], 0);
+          bodyMb.box(0.24, -0.02, -0.06, 0.14, 0.18, 0.20, [0.42, 0.27, 0.16], 0);
+          bodyMb.box(0.24, 0.05, -0.06, 0.15, 0.05, 0.21, [0.62, 0.42, 0.24], 0);
+          bodyMb.tube([-0.14, 0.50, 0.02], [0.22, 0.06, 0.02], 0.028, 0.028, [0.36, 0.22, 0.13], 0);
         }
-        if (o.prop === "lantern") {
-          mb.cyl(0.30, 0.80, 0.17, 0.06, 0.07, 0.04, 6, [0.24, 0.18, 0.12], 0);
-          mb.ellipsoid(0.30, 0.90, 0.17, 0.075, 0.10, 0.075, 6, 4, [1.0, 0.82, 0.38], 2.0);
-        }
+        bodyMb.cyl(0, 0.51, 0, 0.09, 0.085, 0.10, 8, skin, 0);
 
-        // 4. Leher & kepala proporsional dengan hidung, telinga, alis & janggut tipis (ustadz/musafir)
-        mb.cyl(0, 1.50, 0, 0.072, 0.068, 0.13, 9, skin, 0);
-        mb.ellipsoid(0, 1.74, 0.01, 0.172, 0.202, 0.175, 12, 8, skin, 0);
-        mb.ellipsoid(0, 1.71, 0.182, 0.024, 0.042, 0.030, 6, 4, skin.map(v => v * 0.94), 0); // hidung
+        // 2. KEPALA (origin y=0 di sendi leher; diameter ~0.74)
+        const headMb = new MB();
+        headMb.ellipsoid(0, 0.34, 0, 0.37, 0.35, 0.34, 14, 9, skin, 0);
+        headMb.ellipsoid(-0.36, 0.33, -0.02, 0.05, 0.07, 0.045, 7, 4, skin, 0);
+        headMb.ellipsoid(0.36, 0.33, -0.02, 0.05, 0.07, 0.045, 7, 4, skin, 0);
         [-1, 1].forEach(k => {
-          mb.ellipsoid(k * 0.168, 1.73, 0, 0.026, 0.048, 0.032, 6, 4, skin.map(v => v * 0.92), 0); // telinga
-          mb.ellipsoid(k * 0.062, 1.755, 0.158, 0.020, 0.022, 0.018, 6, 4, [0.09, 0.07, 0.06], 1.0); // mata
-          mb.box(k * 0.062, 1.795, 0.162, 0.052, 0.013, 0.018, hair, 0); // alis
+          headMb.ellipsoid(k * 0.13, 0.35, 0.305, 0.062, 0.076, 0.032, 8, 5, eyeCol, 1.0);
+          headMb.ellipsoid(k * 0.112, 0.378, 0.332, 0.022, 0.024, 0.015, 6, 4, shine, 2.0);
+          headMb.ellipsoid(k * 0.20, 0.26, 0.29, 0.058, 0.034, 0.020, 7, 4, blush, 0);
         });
-        mb.box(0, 1.655, 0.162, 0.052, 0.010, 0.015, [0.56, 0.36, 0.26], 0); // garis bibir kalem
-        if (o.id === "ustadz" || o.id === "musafir") {
-          mb.ellipsoid(0, 1.60, 0.115, 0.105, 0.075, 0.085, 9, 5, hair, 0); // janggut rapi
-        }
-
-        // 5. Penutup kepala berlapis (peci, imamah, kufiyah+iqal)
+        headMb.tube([-0.065, 0.235, 0.325], [0, 0.21, 0.335], 0.014, 0.014, [0.46, 0.22, 0.18], 0);
+        headMb.tube([0, 0.21, 0.335], [0.065, 0.235, 0.325], 0.014, 0.014, [0.46, 0.22, 0.18], 0);
         if (o.hat === "imamah") {
-          mb.ellipsoid(0, 1.91, 0, 0.225, 0.115, 0.215, 12, 6, o.hatCol, 0);
-          mb.cyl(0, 1.85, 0, 0.215, 0.225, 0.065, 12, o.hatCol.map(v => v * 0.94), 0);
-          mb.ellipsoid(0, 1.96, 0, 0.14, 0.075, 0.14, 10, 5, o.hatCol.map(v => v * 0.90), 0);
-          mb.box(0.08, 1.72, -0.175, 0.08, 0.26, 0.045, o.hatCol, 0); // ekor sorban
+          headMb.ellipsoid(0, 0.56, -0.01, 0.40, 0.19, 0.37, 14, 7, o.hatCol, 0);
+          headMb.cyl(0, 0.46, 0, 0.385, 0.395, 0.11, 14, o.hatCol, 0);
         } else if (o.hat === "kufiyah") {
-          mb.ellipsoid(0, 1.88, -0.02, 0.215, 0.145, 0.215, 12, 6, o.hatCol, 0);
-          mb.box(0, 1.72, -0.155, 0.32, 0.34, 0.06, o.hatCol, 0);     // kain menjuntai belakang
-          mb.cyl(0, 1.895, 0, 0.188, 0.188, 0.042, 12, [0.09, 0.08, 0.07], 0); // iqal ganda
-          mb.cyl(0, 1.925, 0, 0.182, 0.182, 0.024, 12, [0.16, 0.14, 0.12], 0);
+          headMb.ellipsoid(0, 0.52, -0.04, 0.39, 0.24, 0.36, 12, 7, o.hatCol, 0);
+          headMb.cyl(0, 0.58, 0, 0.34, 0.34, 0.075, 12, [0.10, 0.09, 0.09], 0);
         } else {
-          mb.cyl(0, 1.85, 0, 0.178, 0.170, 0.145, 12, o.hatCol, 0);
-          mb.ellipsoid(0, 1.99, 0, 0.170, 0.032, 0.168, 12, 4, o.hatCol.map(v => Math.min(1, v * 1.15)), 0);
-          mb.cyl(0, 1.845, 0, 0.180, 0.179, 0.020, 12, [0.06, 0.05, 0.05], 0); // list bawah peci
+          headMb.cyl(0, 0.50, 0, 0.345, 0.325, 0.17, 14, o.hatCol, 0);
+          headMb.ellipsoid(0, 0.67, 0, 0.325, 0.055, 0.30, 14, 5, o.hatCol, 0);
         }
 
-        actorMeshes[key] = mb.build();
-        return actorMeshes[key];
-      }
+        // 3. LENGAN ATAS (origin di bahu, panjang 0.28 ke -y)
+        const uArmMb = new MB();
+        uArmMb.tube([0, 0, 0], [0, -0.28, 0], 0.088, 0.078, o.top, 0);
 
+        // 4. LENGAN BAWAH + TANGAN (origin di siku, panjang 0.24 ke -y)
+        const buildLowerArm = (side) => {
+          const mb = new MB();
+          mb.tube([0, 0, 0], [0, -0.20, 0], 0.076, 0.066, o.top, 0);
+          mb.ellipsoid(0, -0.24, 0, 0.078, 0.078, 0.078, 8, 5, skin, 0);
+          if (side === "R" && o.prop === "staff") {
+            mb.cyl(0.05, -0.96, 0.04, 0.028, 0.032, 1.56, 6, [0.42, 0.26, 0.14], 0);
+          }
+          if (side === "L" && o.prop === "book") {
+            mb.box(0, -0.25, 0.10, 0.18, 0.23, 0.06, [0.85, 0.68, 0.28], 1.0);
+          }
+          if (side === "R" && o.prop === "lantern") {
+            mb.cyl(0, -0.34, 0.05, 0.02, 0.02, 0.12, 6, [0.30, 0.22, 0.14], 0);
+            mb.ellipsoid(0, -0.44, 0.05, 0.085, 0.115, 0.085, 7, 5, [1.0, 0.80, 0.36], 2.0);
+          }
+          return mb.build();
+        };
+
+        // 5. PAHA (origin di pinggul, panjang 0.34 ke -y)
+        const thighMb = new MB();
+        thighMb.tube([0, 0, 0], [0, -0.34, 0], 0.095, 0.082, o.bot, 0);
+
+        // 6. BETIS + SEPATU (origin di lutut, panjang 0.32 ke -y; bawah sepatu tepat di -0.40)
+        const shinMb = new MB();
+        shinMb.tube([0, 0, 0], [0, -0.32, 0], 0.082, 0.072, o.bot, 0);
+        shinMb.ellipsoid(0, -0.32, 0.06, 0.095, 0.08, 0.145, 9, 6, shoe, 0);
+
+        actorParts[id] = {
+          body: bodyMb.build(),
+          head: headMb.build(),
+          uArm: uArmMb.build(),
+          lArmL: buildLowerArm("L"),
+          lArmR: buildLowerArm("R"),
+          thigh: thighMb.build(),
+          shin: shinMb.build()
+        };
+        return actorParts[id];
+      }
