@@ -491,9 +491,10 @@ window.Sirah = window.Sirah || {};
         const by = y + Math.abs(Math.sin(walkPhase)) * 0.07 * gait - 0.85 * kneel; // tinggi badan
         drawMesh(camelMesh, x, by, z, 0, yaw, 0, 1, 1, 1, 0);
         drawMesh(ridden ? units.reinsRide : units.reinsIdle, x, by, z, 0, yaw, 0, 1, 1, 1, 0);
-        const sy = Math.sin(yaw), cy = Math.cos(yaw), hipY = y + 1.30 - 0.85 * kneel;
+        const sy = Math.sin(yaw), cy = Math.cos(yaw);
         [[-0.34, 0.70, 0], [0.34, 0.70, Math.PI], [-0.34, -0.70, 0.5], [0.34, -0.70, Math.PI + 0.5]].forEach(([lx, lz, off]) => {
           const px = x + lx * cy + lz * sy, pz = z - lx * sy + lz * cy;
+          const hipY = Math.max(y, getGroundY(px, pz)) + 1.34 - 0.85 * kneel;
           const up = Math.sin(walkPhase + off) * 0.45 * gait * (1 - kneel) - 0.95 * kneel;
           const bend = Math.max(0, -Math.cos(walkPhase + off)) * 0.6 * gait * (1 - kneel); // lutut menekuk saat melangkah
           const low = up + bend + 2.5 * kneel;
@@ -721,10 +722,10 @@ window.Sirah = window.Sirah || {};
           }
         }
         if (state.mounted) {
-          drawShadow(player.x + shOX, player.y + 0.02, player.z + shOZ, 1.08, 1.72, player.facing, 0.36 * shMul, 0.0, sR, sG, sB);
+          drawShadow(player.x + shOX, player.y + 0.05, player.z + shOZ, 1.08, 1.72, player.facing, 0.36 * shMul, 0.0, sR, sG, sB);
         } else {
-          if (isVisible(mountCamel.x, mountCamel.z, cullDist, fnx, fnz)) drawShadow(mountCamel.x + shOX, mountCamel.y + 0.02, mountCamel.z + shOZ, 1.08, 1.72, mountCamel.yaw, 0.34 * shMul, 0.0, sR, sG, sB);
-          drawShadow(player.x + shOX * 0.8, player.y + 0.02, player.z + shOZ * 0.8, 0.68, 1.0, player.facing, 0.34 * shMul, 0.0, sR, sG, sB);
+          if (isVisible(mountCamel.x, mountCamel.z, cullDist, fnx, fnz)) drawShadow(mountCamel.x + shOX, mountCamel.y + 0.05, mountCamel.z + shOZ, 1.08, 1.72, mountCamel.yaw, 0.34 * shMul, 0.0, sR, sG, sB);
+          drawShadow(player.x + shOX * 0.8, player.y + 0.05, player.z + shOZ * 0.8, 0.68, 1.0, player.facing, 0.34 * shMul, 0.0, sR, sG, sB);
         }
         for (let i = 0; i < state.scrolls.length; i++) {
           const s = state.scrolls[i];
@@ -1925,7 +1926,7 @@ window.Sirah = window.Sirah || {};
         const nx = clamp(player.x + player.vx * dt, WORLD_MIN + 6, WORLD_MAX - 6);
         const nz = clamp(player.z + player.vz * dt, WORLD_MIN + 6, WORLD_MAX - 6);
         if (seaDist(nx, nz) > 1.5) { player.x = nx; player.z = nz; }
-        player.y = lerp(player.y, getGroundY(player.x, player.z), Math.min(1, dt * 12));
+        player.y = getGroundY(player.x, player.z);
 
         AudioEngine.updateAmbience(player.x, player.y, player.z, state.timeIdx);
 

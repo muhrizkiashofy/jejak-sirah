@@ -71,6 +71,26 @@ window.Sirah = window.Sirah || {};
         return h;
       }
 
+      function getTerrainMeshY(x, z) {
+  const step = 8;
+  const x0 = Math.floor(x / step) * step;
+  const z0 = Math.floor(z / step) * step;
+  const fx = (x - x0) / step;
+  const fz = (z - z0) / step;
+
+  const h00 = getGroundY(x0, z0);
+  const h10 = getGroundY(x0 + step, z0);
+  const h01 = getGroundY(x0, z0 + step);
+  const h11 = getGroundY(x0 + step, z0 + step);
+
+  // Mengikuti split diagonal buildTerrain():
+  // tri 1: (0,0)-(1,0)-(1,1)  |  tri 2: (0,0)-(1,1)-(0,1)
+  if (fx >= fz) {
+    return h00 + fx * (h10 - h00) + fz * (h11 - h10);
+  }
+  return h00 + fz * (h01 - h00) + fx * (h11 - h01);
+}
+
       const getTerrainHeight = (x, z) => getGroundY(x, z);
 
       function getGroundNormal(x, z) {
