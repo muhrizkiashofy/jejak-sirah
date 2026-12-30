@@ -542,20 +542,28 @@ window.Sirah = window.Sirah || {};
       }
 
       function drawCamelWithLegs(x, y, z, yaw, walkPhase, gait = 1, kneel = 0, ridden = false) {
-        const by = y + Math.abs(Math.sin(walkPhase)) * 0.07 * gait - 0.85 * kneel; // tinggi badan
+        const sy = Math.sin(yaw), cy = Math.cos(yaw);
+        const legOffsets = [[-0.34, 0.70, 0], [0.34, 0.70, Math.PI], [-0.34, -0.70, 0.5], [0.34, -0.70, Math.PI + 0.5]];
+        let baseY = y;
+        for (let i = 0; i < legOffsets.length; i++) {
+          const [lx, lz] = legOffsets[i];
+          const gx = x + lx * cy + lz * sy, gz = z - lx * sy + lz * cy;
+          const gy = getGroundY(gx, gz);
+          if (gy > baseY) baseY = gy;
+        }
+        const by = baseY + Math.abs(Math.sin(walkPhase)) * 0.07 * gait - 0.85 * kneel; // tinggi badan mengikuti tanah tertinggi di bawah kaki
+        const hipY = by + 1.30; // pangkal kaki selalu menempel rapat ke badan unta
         drawMesh(camelMesh, x, by, z, 0, yaw, 0, 1, 1, 1, 0);
         drawMesh(ridden ? units.reinsRide : units.reinsIdle, x, by, z, 0, yaw, 0, 1, 1, 1, 0);
-        const sy = Math.sin(yaw), cy = Math.cos(yaw);
-        [[-0.34, 0.70, 0], [0.34, 0.70, Math.PI], [-0.34, -0.70, 0.5], [0.34, -0.70, Math.PI + 0.5]].forEach(([lx, lz, off]) => {
+        legOffsets.forEach(([lx, lz, off]) => {
           const px = x + lx * cy + lz * sy, pz = z - lx * sy + lz * cy;
-          const hipY = Math.max(y, getGroundY(px, pz)) + 1.34 - 0.85 * kneel;
           const up = Math.sin(walkPhase + off) * 0.45 * gait * (1 - kneel) - 0.95 * kneel;
           const bend = Math.max(0, -Math.cos(walkPhase + off)) * 0.6 * gait * (1 - kneel); // lutut menekuk saat melangkah
           const low = up + bend + 2.5 * kneel;
-          // posisi lutut mengikuti putaran paha
-          const ky = -0.58 * Math.cos(up) - 0.055 * Math.sin(up), kz = -0.58 * Math.sin(up) + 0.055 * Math.cos(up);
+          // tarik sedikit titik lutut ke atas agar sambungan paha dan betis tidak bercelah
+          const ky = -0.53 * Math.cos(up) - 0.055 * Math.sin(up), kz = -0.53 * Math.sin(up) + 0.055 * Math.cos(up);
           drawMesh(units.legUp, px, hipY, pz, up, yaw, 0, 1, 1, 1, 0);
-          drawMesh(units.legLow, px + kz * sy, hipY + ky, pz + kz * cy, low, yaw, 0, 1, 1, 1, 0);
+          drawMesh(units.legLow, px + kz * sy, hipY + ky, pz + kz * cy, low, yaw, 0, 1, 1.08, 1, 0);
         });
       }
 
