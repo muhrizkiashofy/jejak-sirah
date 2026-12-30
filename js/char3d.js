@@ -29,7 +29,9 @@ resize();
 let ready = false, mixer = null, g = 0, lastT = 0, hipH = 1;
 let m = null, seatX = 0, seatZ = 0; // m: 0 = di tanah, 1 = di pelana
 const SEAT_Y = 2.60;                // dudukan pelana (2.48) + tebal paha
-const MOUNT_TIME = 0.9;             // lama naik/turun dalam detik
+const MOUNT_TIME = 2.4;             // lama naik/turun dalam detik
+// Posisi genggaman tali kendali, relatif terhadap unta: [samping, di atas pelana, ke depan]
+const REIN = [0.13, 0.22, 0.50];
 const act = {};
 const bones = {};
 
@@ -57,7 +59,7 @@ new GLTFLoader().load("./caracter/karakter_arab.glb", (gltf) => {
   ready = true;
 }, undefined, (err) => console.error("[SirahChar] Gagal memuat karakter:", err));
 
-// Pose duduk: putar tulang terhadap sumbu badan, dicampur sebesar k (0..1)
+// Putar tulang terhadap sumbu badan
 const axis = new THREE.Vector3(), parentQ = new THREE.Quaternion(), delta = new THREE.Quaternion(), target = new THREE.Quaternion();
 function turn(b, ax, ay, az, angle) {
   b.bone.parent.updateWorldMatrix(true, false);
@@ -65,22 +67,81 @@ function turn(b, ax, ay, az, angle) {
   axis.set(ax, ay, az).applyQuaternion(root.quaternion).applyQuaternion(parentQ.invert()).normalize();
   b.bone.quaternion.premultiply(delta.setFromAxisAngle(axis, angle));
 }
-// [tulang, tekuk ke depan, buka ke samping]
-const SIT = [["LeftUpLeg", 1.3, 0.55], ["RightUpLeg", 1.3, -0.55], ["LeftLeg", -1.35, 0], ["RightLeg", -1.35, 0]];
-function sitPose(k) {
-  const saved = [];
-  for (const [name, fwd, side] of SIT) {
-    const b = bones[name];
-    if (!b) continue;
-    saved.push([b.bone, b.bone.quaternion.clone()]);
-    b.bone.quaternion.copy(b.rest);
-    turn(b, -1, 0, 0, fwd);
-    if (side) turn(b, 0, 0, 1, side);
-    target.copy(b.bone.quaternion);
-    b.bone.quaternion.copy(saved[saved.length - 1][1]).slerp(target, k);
-  }
-  return saved;
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+// Ambil posisi di antara keyframe: [[waktu, [x, y, z]], ...]
+function kf(t, keys) {
+  let i = 0;
+  while (i < keys.length - 2 && t > keys[i + 1][0]) i++;
+  const [t0, p] = keys[i], [t1, q] = keys[i + 1];
+  const u = smooth(t0, t1, t);
+  return p.map((v, n) => v + (q[n] - v) * u);
 }
+
+const saved = new Map();
+function remember(bone) { if (!saved.has(bone)) saved.set(bone, bone.quaternion.clone()); }
+
+// Putar satu tulang (di ruang dunia) agar arah "from" menjadi arah "to"
+const qWorld = new THREE.Quaternion(), qSwing = new THREE.Quaternion();
+function aim(bone, from, to, weight) {
+  remember(bone);
+  bone.parent.getWorldQuaternion(parentQ);
+  bone.getWorldQuaternion(qWorld);
+  qSwing.setFromUnitVectors(from.clone().normalize(), to.clone().normalize()).multiply(qWorld);
+  target.copy(parentQ.invert()).multiply(qSwing);
+  bone.quaternion.slerp(target, weight);
+  bone.updateWorldMatrix(false, true);
+}
+
+// IK dua tulang: tangan/kaki menuju titik target, siku/lutut mengarah ke "pole"
+const pos = (o) => o.getWorldPosition(new THREE.Vector3());
+function reach(names, goal, pole, weight) {
+  const [u, l, e] = names.map((n) => bones[n]?.bone);
+  if (!u || !l || !e || weight <= 0) return;
+  const A = pos(u), B = pos(l), C = pos(e);
+  const ab = A.distanceTo(B), bc = B.distanceTo(C);
+  const dir = goal.clone().sub(A);
+  const d = Math.min(Math.max(dir.length(), Math.abs(ab - bc) + 0.01), ab + bc - 0.01);
+  dir.normalize();
+  const side = pole.clone().addScaledVector(dir, -pole.dot(dir)).normalize();
+  const cos = Math.min(1, Math.max(-1, (ab * ab + d * d - bc * bc) / (2 * ab * d)));
+  const mid = A.clone().addScaledVector(dir, cos * ab).addScaledVector(side, Math.sqrt(1 - cos * cos) * ab);
+  aim(u, B.sub(A), mid.clone().sub(A), weight);
+  const B2 = pos(l);
+  aim(l, pos(e).sub(B2), A.clone().addScaledVector(dir, d).sub(B2), weight);
+}
+
+// Pose naik/duduk. toWorld mengubah koordinat unta ke dunia, m = 0..1
+function ridePose(m, toWorld, yawSeat) {
+  root.updateMatrixWorld(true);
+  const y = SEAT_Y;
+  const dirW = (x, yy, z) => new THREE.Vector3(x, yy, z).applyQuaternion(root.quaternion);
+
+  // Badan condong ke depan saat memanjat
+  const spine = bones.Spine;
+  if (spine) {
+    remember(spine.bone);
+    turn(spine, 1, 0, 0, 0.08 + 0.45 * Math.sin(Math.PI * smooth(0.15, 0.9, m)));
+    spine.bone.updateWorldMatrix(false, true);
+  }
+
+  // Tangan: pegang pelana dulu, baru pindah ke tali kendali
+  const wHand = smooth(0.03, 0.22, m);
+  const [rx, ry, rz] = REIN;
+  const lh = kf(m, [[0.2, [0.45, 2.05, 0.25]], [0.4, [0.35, y, 0.35]], [0.72, [0.2, y + 0.1, 0.45]], [0.95, [rx, y + ry, rz]]]);
+  const rh = kf(m, [[0.2, [0.45, 2.05, -0.2]], [0.4, [0.35, y, -0.3]], [0.62, [0.25, y + 0.05, -0.1]], [0.95, [-rx, y + ry, rz]]]);
+  reach(["LeftArm", "LeftForeArm", "LeftHand"], toWorld(lh), dirW(0.7, -0.6, -0.4), wHand);
+  reach(["RightArm", "RightForeArm", "RightHand"], toWorld(rh), dirW(-0.7, -0.6, -0.4), wHand);
+
+  // Kaki: kiri menapak pijakan, kanan diayun melewati punggung unta
+  const wLeg = smooth(0.18, 0.3, m);
+  const lf = kf(m, [[0.22, [0.95, 0.1, 0.15]], [0.4, [0.65, y - 1.0, 0.15]], [0.72, [0.6, y - 0.8, 0.2]], [1, [0.6, y - 0.65, 0.4]]]);
+  const rf = kf(m, [[0.25, [0.95, 0.1, -0.15]], [0.52, [0.95, y - 0.9, -0.35]], [0.68, [0.1, y + 0.5, -0.9]], [0.82, [-0.6, y - 0.2, -0.25]], [1, [-0.6, y - 0.65, 0.4]]]);
+  reach(["LeftUpLeg", "LeftLeg", "LeftFoot"], toWorld(lf), dirW(0.7, 0.2, 1), wLeg);
+  reach(["RightUpLeg", "RightLeg", "RightFoot"], toWorld(rf), dirW(-0.7, 0.2, 1), wLeg);
+}
+
+let seatYaw = 0, lastGroundX = 0, lastGroundZ = 0;
 
 window.SirahChar = {
   isReady: () => ready,
@@ -99,23 +160,33 @@ window.SirahChar = {
     if (ready) {
       if (m === null) m = mounted ? 1 : 0;
       m = Math.min(1, Math.max(0, m + (mounted ? dt : -dt) / MOUNT_TIME));
-      if (mounted) { seatX = player.x; seatZ = player.z; }
-      const k = m * m * (3 - 2 * m); // halus di awal dan akhir
+      if (mounted) { seatX = player.x; seatZ = player.z; seatYaw = player.facing; }
+      if (m === 0) { lastGroundX = player.x; lastGroundZ = player.z; }
 
-      // Titik di tanah: saat naik dari sisi unta, saat turun di posisi pemain
-      const groundX = mounted ? player.x + Math.cos(player.facing) * 1.3 : player.x;
-      const groundZ = mounted ? player.z - Math.sin(player.facing) * 1.3 : player.z;
       const camelBob = Math.abs(Math.sin(walkPhase)) * 0.07 * (mounted ? gait : 0);
-      const seatY = player.y + SEAT_Y - hipH + camelBob;
-      root.position.set(
-        groundX + (seatX - groundX) * k,
-        player.y + (seatY - player.y) * k + Math.sin(Math.PI * m) * 0.55,
-        groundZ + (seatZ - groundZ) * k
-      );
-      root.rotation.y = player.facing;
+      const c = Math.cos(seatYaw), sn = Math.sin(seatYaw);
+      // [samping, tinggi, depan] relatif unta -> koordinat dunia
+      const toWorld = ([x, yy, z]) => new THREE.Vector3(
+        seatX + x * c + z * sn, player.y + yy + camelBob, seatZ - x * sn + z * c);
+
+      if (m === 0) {
+        root.position.set(player.x, player.y, player.z);
+        root.rotation.y = player.facing;
+      } else {
+        // Jalur pinggul: berdiri di samping -> menarik badan -> melangkahi -> duduk
+        const hip = toWorld(kf(m, [[0, [0.95, hipH, 0]], [0.22, [0.95, hipH - 0.1, 0]],
+          [0.52, [0.82, SEAT_Y - 0.05, 0]], [0.72, [0.4, SEAT_Y + 0.4, 0]], [1, [0, SEAT_Y, 0]]]));
+        // Sambungkan mulus dari/ke posisi pemain di tanah
+        const off = 1 - smooth(0, 0.18, m);
+        const gx = mounted ? lastGroundX : player.x, gz = mounted ? lastGroundZ : player.z;
+        const stand = toWorld([0.95, 0, 0]);
+        root.position.set(hip.x + (gx - stand.x) * off, hip.y - hipH, hip.z + (gz - stand.z) * off);
+        // Menghadap unta saat memanjat, lalu berputar menghadap depan
+        root.rotation.y = seatYaw - (Math.PI / 2) * smooth(0, 0.15, m) * (1 - smooth(0.55, 0.88, m));
+      }
 
       // Campuran halus: diam -> jalan -> lari
-      g += ((mounted ? 0 : gait) - g) * Math.min(1, dt * 8);
+      g += ((m > 0 ? 0 : gait) - g) * Math.min(1, dt * 8);
       const w = Math.min(1, g / 0.85);
       const r = Math.min(1, Math.max(0, (g - 0.85) / 0.4));
       act.idle.setEffectiveWeight(1 - w);
@@ -130,9 +201,9 @@ window.SirahChar = {
       }
       mixer.update(dt);
 
-      if (k > 0) {
-        root.updateMatrixWorld(true);
-        const saved = sitPose(k);
+      if (m > 0) {
+        saved.clear();
+        ridePose(m, toWorld, seatYaw);
         renderer.render(scene, camera);
         for (const [bone, q] of saved) bone.quaternion.copy(q);
         return;
