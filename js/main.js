@@ -95,7 +95,7 @@ window.Sirah = window.Sirah || {};
       }
 
       const TIME_THEMES = [
-        { name: "Pagi",  lightUI: true,  skyTop: [0.36, 0.57, 0.82], skyBot: [0.95, 0.82, 0.69], fog: [0.92, 0.81, 0.69], sunDir: [0.68, 0.44, -0.58], sunCol: [1.0, 0.92, 0.78], hemiSky: [0.92, 0.92, 0.97], hemiGnd: [0.74, 0.60, 0.44], amb: 0.72, diff: 0.78, isNight: 0, lanternPow: 0.18, fogS: 75, fogE: 205 },
+        { name: "Pagi",  lightUI: true,  skyTop: [0.60, 0.71, 0.83], skyBot: [0.95, 0.90, 0.81], fog: [0.91, 0.84, 0.72], sunDir: [0.68, 0.30, -0.58], sunCol: [1.0, 0.89, 0.70], hemiSky: [0.84, 0.87, 0.96], hemiGnd: [0.74, 0.58, 0.41], amb: 0.73, diff: 0.95, isNight: 0, lanternPow: 0.10, fogS: 85, fogE: 215 },
         { name: "Siang", lightUI: true,  skyTop: [0.28, 0.58, 0.88], skyBot: [0.89, 0.92, 0.94], fog: [0.88, 0.86, 0.80], sunDir: [0.36, 0.88, 0.32], sunCol: [1.0, 0.98, 0.91], hemiSky: [0.95, 0.97, 1.00], hemiGnd: [0.80, 0.66, 0.48], amb: 0.78, diff: 0.74, isNight: 0, lanternPow: 0.05, fogS: 92, fogE: 220 },
         { name: "Senja", lightUI: false, skyTop: [0.19, 0.23, 0.40], skyBot: [0.92, 0.58, 0.38], fog: [0.84, 0.56, 0.39], sunDir: [-0.70, 0.38, -0.60], sunCol: [1.0, 0.80, 0.54], hemiSky: [0.78, 0.65, 0.68], hemiGnd: [0.68, 0.48, 0.32], amb: 0.64, diff: 0.84, isNight: 0, lanternPow: 0.85, fogS: 74, fogE: 190 },
         { name: "Malam", lightUI: false, skyTop: [0.06, 0.10, 0.22], skyBot: [0.16, 0.24, 0.38], fog: [0.13, 0.19, 0.30], sunDir: [-0.45, 0.68, -0.58], sunCol: [0.78, 0.88, 1.00], hemiSky: [0.38, 0.48, 0.66], hemiGnd: [0.26, 0.22, 0.18], amb: 0.48, diff: 0.48, isNight: 1, lanternPow: 1.15, fogS: 68, fogE: 175 }
@@ -198,12 +198,14 @@ window.Sirah = window.Sirah || {};
         attribute float aMat;
         uniform mat4 uVP, uModel;
         uniform mat3 uNormalMat;
-        uniform float uTime, uSway;
+        uniform float uTime, uSway, uOutline;
         varying vec3 vWorldPos, vNormal, vColor;
         varying float vMat;
         void main() {
           vec3 p = aPos;
-          if (uSway > 0.5 && aMat > 4.5 && aMat < 5.5) {
+          if (uOutline > 0.5) {
+            p += normalize(aNorm) * 0.0045;
+          } else if (uSway > 0.5 && aMat > 4.5 && aMat < 5.5) {
             float h = max(0.0, p.y - 3.6);
             p.x += sin(uTime * 1.4 + p.z * 0.55) * 0.12 * h;
             p.z += cos(uTime * 1.2 + p.x * 0.55) * 0.09 * h;
@@ -220,7 +222,38 @@ window.Sirah = window.Sirah || {};
         varying vec3 vWorldPos, vNormal, vColor;
         varying float vMat;
         uniform vec3 uCamPos, uSunDir, uSunCol, uHemiSky, uHemiGnd, uFogCol;
-        uniform float uAmb, uDiff, uTime, uLanternPow, uFogStart, uFogEnd, uRich;
+        uniform float uAmb, uDiff, uTime, uLanternPow, uFogStart, uFogEnd, uRich, uToon, uOutline;
+        uniform float uShadowPass, uShadowOn;
+        uniform mat4 uLightVP;
+        uniform sampler2D uShadowTex;
+
+        vec4 packDepth(float d) {
+          vec4 e = fract(d * vec4(1.0, 255.0, 65025.0, 16581375.0));
+          e -= e.yzww * vec4(1.0 / 255.0, 1.0 / 255.0, 1.0 / 255.0, 0.0);
+          return e;
+        }
+        float shadowTap(vec2 uv, float d) {
+          float z = dot(texture2D(uShadowTex, uv), vec4(1.0, 1.0 / 255.0, 1.0 / 65025.0, 1.0 / 16581375.0));
+          return step(d, z);
+        }
+        float sunShadow(vec3 wp, vec3 n, vec3 l) {
+          if (uShadowOn < 0.5) return 1.0;
+          vec4 lp = uLightVP * vec4(wp + n * 0.12, 1.0);
+          vec3 s = lp.xyz / lp.w * 0.5 + 0.5;
+          float edge = max(abs(s.x - 0.5), abs(s.y - 0.5));
+          if (edge > 0.499 || s.z > 1.0) return 1.0;
+          float ndl = max(dot(n, l), 0.0);
+          float d = s.z - (0.0018 + 0.0032 * (1.0 - ndl));
+          float texel = 1.25 / 1024.0;
+          float r = 0.0;
+          for (int x = -1; x <= 1; x++) {
+            for (int y = -1; y <= 1; y++) {
+              r += shadowTap(s.xy + vec2(float(x), float(y)) * texel, d);
+            }
+          }
+          r /= 9.0;
+          return mix(r, 1.0, smoothstep(0.40, 0.499, edge));
+        }
         uniform vec4 uRoads[10];
         uniform vec4 uLights[4];
 
@@ -244,10 +277,20 @@ window.Sirah = window.Sirah || {};
         }
 
         void main() {
+          if (uShadowPass > 0.5) {
+            gl_FragColor = packDepth(gl_FragCoord.z);
+            return;
+          }
           vec3 N = normalize(vNormal);
           vec3 V = normalize(uCamPos - vWorldPos);
           vec3 L = normalize(uSunDir);
           float dist = length(uCamPos - vWorldPos);
+          if (uOutline > 0.5) {
+            float fogO = clamp((dist - uFogStart) / (uFogEnd - uFogStart), 0.0, 0.72);
+            vec3 inkCol = vColor * 0.38;
+            gl_FragColor = vec4(mix(inkCol, uFogCol, fogO), 1.0);
+            return;
+          }
           vec3 base = vColor;
           float specPow = 20.0, specStr = 0.05;
 
@@ -289,6 +332,13 @@ window.Sirah = window.Sirah || {};
               grain = (sandNoise(p * 4.2) - 0.5) * 2.0;
               float fineGrain = (sandHash(floor(p * 18.0)) - 0.5);
               base += (grain * 0.032 + fineGrain * 0.018) * nearFade;
+              // riak kecil di atas riak besar, lalu kerikil
+              base *= 1.0 + sin(ph * 3.3 + nMed * 5.0) * 0.045 * nearFade;
+              vec2 cell = floor(p * 2.6);
+              float pick = sandHash(cell + 19.7);
+              vec2 off = vec2(sandHash(cell + 3.1), sandHash(cell + 8.9)) * 0.5 + 0.25;
+              float peb = (1.0 - smoothstep(0.10, 0.17, length(fract(p * 2.6) - off))) * step(0.90, pick) * nearFade;
+              base = mix(base, vec3(0.50, 0.38, 0.27) * (0.8 + 0.5 * sandHash(cell)), peb * 0.75);
 
               // Kontras shadow & highlight pada riak pasir
               base = mix(base * 0.90, base * 1.07, rCrest * 0.55 * midFade);
@@ -314,8 +364,7 @@ window.Sirah = window.Sirah || {};
               base = mix(base * 0.93, base * 1.05, rCrest * 0.45 * midFade);
             }
 
-            float m1 = 1.0 - smoothstep(8.5, 10.2, length(p));
-            base = mix(base, vec3(0.93, 0.89, 0.81), m1 * 0.90);
+            float m1 = 0.0;
             float minR = 999.0;
             float roadMask = 1.0 - smoothstep(1.3, 2.7, minR);
             base = mix(base, vec3(0.72, 0.56, 0.40), roadMask * 0.65 * (1.0 - m1));
@@ -326,7 +375,7 @@ window.Sirah = window.Sirah || {};
             float bZ = rCos * 0.21 * rippleMask;
             if (uRich > 0.5) {
               float strataC = cos(vWorldPos.y * 2.8 + nMacro * 3.2);
-              bX += strataC * 0.22 * rockMask * midFade + grain * 0.08 * rippleMask;
+              bX += strataC * 0.22 * rockMask * midFade + grain * 0.08 * rippleMask + cos(ph * 3.3 + nMed * 5.0) * 0.09 * rippleMask;
               bZ += strataC * 0.14 * rockMask * midFade - grain * 0.07 * rippleMask;
             }
             N = normalize(N + vec3(-bX, 0.0, -bZ));
@@ -339,6 +388,21 @@ window.Sirah = window.Sirah || {};
             N = normalize(vec3(w1 * 0.065, 1.0, w2 * 0.055));
             base = mix(vec3(0.15, 0.41, 0.52), vec3(0.27, 0.61, 0.69), (w1 + w2) * 0.25 + 0.5);
             specPow = 58.0; specStr = 0.56;
+          } else if (vMat > 7.5) {
+            // plester tanah liat: belang lembut, butiran jerami, retak halus
+            vec2 q = vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y);
+            float blot = sandNoise(q * 1.3);
+            float rough = sandNoise(q * 6.0);
+            float speck = sandHash(floor(q * 22.0));
+            float fade = 1.0 - smoothstep(16.0, 48.0, dist);
+            float crack = 1.0 - smoothstep(0.0, 0.035, abs(sandNoise(q * 2.1 + 7.3) - 0.5));
+            crack *= smoothstep(0.55, 0.75, sandNoise(q * 0.8 + 3.1));
+            base *= 0.86 + 0.24 * blot;
+            base *= 1.0 + ((rough - 0.5) * 0.16 + (speck - 0.5) * 0.10) * fade;
+            base *= 1.0 - crack * 0.28 * fade;
+            float bump = (sandNoise(q * 6.0 + 0.35) - rough) * fade;
+            N = normalize(N + vec3(bump * 0.35, bump * 0.45, bump * 0.35));
+            specPow = 10.0; specStr = 0.015;
           } else if (vMat > 5.5) {
             float row = floor(vWorldPos.y * 2.5);
             float colCoord = (vWorldPos.x + vWorldPos.z) * 0.82 + row * 0.5;
@@ -359,16 +423,23 @@ window.Sirah = window.Sirah || {};
 
           vec3 hemi = mix(uHemiGnd, uHemiSky, N.y * 0.5 + 0.5) * uAmb;
           float ndl = max(dot(N, L), 0.0);
+          if (uToon > 0.5) {
+            float band = 0.26 + 0.44 * smoothstep(0.02, 0.42, ndl) + 0.30 * smoothstep(0.45, 0.85, ndl);
+            ndl = mix(ndl, band, 0.35);
+          }
           float sunWarmth = clamp((uSunCol.r - uSunCol.b) * 2.5, 0.0, 1.0);
           vec3 warmSun = mix(uSunCol, vec3(1.0, 0.85, 0.56), sunWarmth * 0.28);
-          vec3 lit = base * (hemi + warmSun * ndl * uDiff);
+          float sh = sunShadow(vWorldPos, normalize(vNormal), L);
+          vec3 lit = base * (hemi * mix(1.0, 1.0 + 0.15 * uShadowOn, sh) + warmSun * ndl * uDiff * sh);
           vec3 H = normalize(L + V + vec3(0.0, 0.0001, 0.0));
-          lit += warmSun * pow(max(dot(N, H), 0.0), specPow) * specStr;
+          float specVal = pow(max(dot(N, H), 0.0), specPow);
+          if (uToon > 0.5) specVal = specVal * 0.35;
+          lit += warmSun * specVal * specStr * sh;
 
           // Subtle Fresnel rim light (keeps terrain & water calm, lifts actors/buildings/palms)
           float isGroundOrWater = (vMat > 2.5 && vMat < 4.5) ? 1.0 : 0.0;
-          float fres = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0001, 1.0), 3.2);
-          float rimStr = (1.0 - isGroundOrWater) * (vMat > 5.5 ? 0.22 : (vMat > 4.5 ? 0.34 : 0.28));
+          float fres = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0001, 1.0), 3.0);
+          float rimStr = (1.0 - isGroundOrWater) * (uToon > 0.5 ? 0.24 : (vMat > 5.5 ? 0.22 : (vMat > 4.5 ? 0.34 : 0.28)));
           float rimDir = 0.45 + 0.55 * clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0);
           vec3 rimTint = mix(uHemiSky, mix(uSunCol, vec3(1.0, 0.84, 0.54), sunWarmth * 0.45), 0.65);
           lit += rimTint * fres * rimDir * rimStr * (0.45 + uDiff * 0.70);
@@ -470,8 +541,11 @@ window.Sirah = window.Sirah || {};
         uHemiSky: gl.getUniformLocation(worldProg, "uHemiSky"), uHemiGnd: gl.getUniformLocation(worldProg, "uHemiGnd"), uFogCol: gl.getUniformLocation(worldProg, "uFogCol"),
         uAmb: gl.getUniformLocation(worldProg, "uAmb"), uDiff: gl.getUniformLocation(worldProg, "uDiff"), uTime: gl.getUniformLocation(worldProg, "uTime"),
         uSway: gl.getUniformLocation(worldProg, "uSway"), uRich: gl.getUniformLocation(worldProg, "uRich"),
+        uToon: gl.getUniformLocation(worldProg, "uToon"), uOutline: gl.getUniformLocation(worldProg, "uOutline"),
         uFogStart: gl.getUniformLocation(worldProg, "uFogStart"), uFogEnd: gl.getUniformLocation(worldProg, "uFogEnd"),
-        uLanternPow: gl.getUniformLocation(worldProg, "uLanternPow"), uLights: gl.getUniformLocation(worldProg, "uLights"), uRoads: gl.getUniformLocation(worldProg, "uRoads")
+        uLanternPow: gl.getUniformLocation(worldProg, "uLanternPow"), uLights: gl.getUniformLocation(worldProg, "uLights"), uRoads: gl.getUniformLocation(worldProg, "uRoads"),
+        uShadowPass: gl.getUniformLocation(worldProg, "uShadowPass"), uShadowOn: gl.getUniformLocation(worldProg, "uShadowOn"),
+        uLightVP: gl.getUniformLocation(worldProg, "uLightVP"), uShadowTex: gl.getUniformLocation(worldProg, "uShadowTex")
       };
       const uPart = {
         aCorner: gl.getAttribLocation(partProg, "aCorner"), uVP: gl.getUniformLocation(partProg, "uVP"),
@@ -547,14 +621,14 @@ window.Sirah = window.Sirah || {};
         gl.drawArrays(gl.TRIANGLES, 0, 6);
       }
 
-      const occluders = []; // benda yang digambar frame ini, untuk menutupi karakter
       function drawMesh(mesh, tx, ty, tz, rx, ry, rz, sx, sy, sz, sway) {
         M4.trs(mModel, tx, ty, tz, rx, ry, rz, sx, sy, sz);
-        if (mesh.data) occluders.push([mesh, Float32Array.from(mModel)]);
         M4.normalFromMat4(mNorm, mModel);
         gl.uniformMatrix4fv(uWorld.uModel, false, mModel);
         gl.uniformMatrix3fv(uWorld.uNormalMat, false, mNorm);
         gl.uniform1f(uWorld.uSway, sway);
+        gl.uniform1f(uWorld.uToon, 0.0);
+        gl.uniform1f(uWorld.uOutline, 0.0);
         gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buf);
         gl.enableVertexAttribArray(uWorld.aPos); gl.vertexAttribPointer(uWorld.aPos, 3, gl.FLOAT, false, 40, 0);
         gl.enableVertexAttribArray(uWorld.aNorm); gl.vertexAttribPointer(uWorld.aNorm, 3, gl.FLOAT, false, 40, 12);
@@ -601,56 +675,82 @@ window.Sirah = window.Sirah || {};
       }
 
       function drawPart(mesh, mat) {
-        if (mesh.data) occluders.push([mesh, Float32Array.from(mat)]);
         M4.normalFromMat4(mNorm, mat);
         gl.uniformMatrix4fv(uWorld.uModel, false, mat);
         gl.uniformMatrix3fv(uWorld.uNormalMat, false, mNorm);
         gl.uniform1f(uWorld.uSway, 0);
+        gl.uniform1f(uWorld.uToon, 1.0);
+        gl.uniform1f(uWorld.uOutline, 0.0);
         gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buf);
         gl.enableVertexAttribArray(uWorld.aPos); gl.vertexAttribPointer(uWorld.aPos, 3, gl.FLOAT, false, 40, 0);
         gl.enableVertexAttribArray(uWorld.aNorm); gl.vertexAttribPointer(uWorld.aNorm, 3, gl.FLOAT, false, 40, 12);
         gl.enableVertexAttribArray(uWorld.aColor); gl.vertexAttribPointer(uWorld.aColor, 3, gl.FLOAT, false, 40, 24);
         gl.enableVertexAttribArray(uWorld.aMat); gl.vertexAttribPointer(uWorld.aMat, 1, gl.FLOAT, false, 40, 36);
         gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+        if (!inShadowPass) {
+          gl.enable(gl.CULL_FACE);
+          gl.cullFace(gl.FRONT);
+          gl.uniform1f(uWorld.uOutline, 1.0);
+          gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+          gl.disable(gl.CULL_FACE);
+          gl.uniform1f(uWorld.uOutline, 0.0);
+        }
+        gl.uniform1f(uWorld.uToon, 0.0);
       }
 
       function drawHuman(id, x, y, z, yaw, walkPhase, gait, sit, time) {
         const parts = getOutfitParts(id);
-        for (const key in parts) if (parts[key]) parts[key].cast = true;
-        const breath = Math.sin(time * 2.2) * 0.015;
-        const hipY = sit ? y : y + 0.74 + Math.abs(Math.sin(walkPhase)) * 0.06 * gait + breath;
-        const bodyTilt = sit ? 0 : Math.sin(walkPhase) * 0.04 * gait;
-        const headYaw = sit ? Math.sin(time * 0.9) * 0.08 : (gait > 0.1 ? 0 : Math.sin(time * 0.7) * 0.16);
+        for (const key in parts) if (parts[key] && key !== "cloth" && key !== "longRobe") parts[key].cast = true;
+        const idleSway = Math.sin(time * 1.45);
+        const breath = Math.sin(time * 2.2) * 0.014;
+        const stride = Math.sin(walkPhase);
+        const k = sit ? 0 : clamp(gait, 0, 1);          // 0 = diam, 1 = jalan penuh
+        const run = sit ? 0 : clamp((gait - 1) * 4, 0, 1);
+        const mix = (i, w) => i + (w - i) * k;
+        const bob = (1 - Math.abs(stride)) * (0.06 + 0.04 * run) * k;
+        const hipY = sit ? y : y + 0.78 + bob + breath * (1 - k);
+        const bodyLean = sit ? 0.06 : mix(0.025 + breath * 0.8, 0.08 + 0.12 * run);
+        const bodyRoll = sit ? 0 : mix(idleSway * 0.022, stride * 0.05);
+        const bodyTwist = sit ? 0 : mix(idleSway * 0.035, stride * 0.11);
+        const headYaw = sit ? Math.sin(time * 0.85) * 0.08 : mix(Math.sin(time * 0.72) * 0.16, -bodyTwist * 0.8);
+        const headTilt = sit ? 0 : mix(-idleSway * 0.032, -bodyRoll * 0.7);
 
         // Badan
-        M4.trs(mRoot, x, hipY, z, gait > 0.1 ? 0.06 * gait : 0, yaw, bodyTilt, 1, 1, 1);
+        M4.trs(mRoot, x, hipY, z, bodyLean, yaw + bodyTwist, bodyRoll, 1, 1, 1);
         drawPart(parts.body, mRoot);
 
+        if (parts.cloth) {
+          drawPart(parts.cloth({ sit, k, run, phase: walkPhase }), mRoot);
+        }
+
         // Kepala
-        M4.trs(mLocal, 0, 0.58, 0, breath * 1.4, headYaw, 0, 1, 1, 1);
+        M4.trs(mLocal, 0, 0.50, 0, breath * 1.2 - bodyLean * 0.45, headYaw, headTilt, 0.98, 0.98, 0.98);
         M4.multiply(mHead, mRoot, mLocal);
         drawPart(parts.head, mHead);
 
-        // Lengan Kiri & Kanan
-        const armSwing = sit ? -0.45 : Math.sin(walkPhase) * 0.55 * gait;
-        const elbowBend = sit ? -0.55 : -0.18 - Math.abs(Math.sin(walkPhase)) * 0.25 * gait;
-        [[-0.28, parts.lArmL, 1], [0.28, parts.lArmR, -1]].forEach(([sx, lArm, dir]) => {
-          M4.trs(mLocal, sx, 0.48, 0, sit ? armSwing : armSwing * dir, 0, sx < 0 ? 0.08 : -0.08, 1, 1, 1);
+        // Lengan Kiri & Kanan (siku selalu sedikit menekuk & terbuka natural saat idle maupun jalan)
+        [[-0.255, parts.lArmL, 1], [0.255, parts.lArmR, -1]].forEach(([sx, lArm, dir]) => {
+          if (parts.cloth) return;
+          const armSwing = sit ? -0.48 : mix(-0.08 + idleSway * 0.03 * dir, stride * (0.6 + 0.3 * run) * dir);
+          const armFlare = sx < 0 ? 0.14 + Math.abs(breath) * 0.8 : -0.14 - Math.abs(breath) * 0.8;
+          const elbowBend = sit ? -0.58 : mix(-0.28 + breath * 1.6, -0.35 - 0.75 * run - Math.max(0, -armSwing) * 0.5);
+          M4.trs(mLocal, sx, 0.42, 0, armSwing, 0, armFlare, 1, 1, 1);
           M4.multiply(mLimb, mRoot, mLocal);
           drawPart(parts.uArm, mLimb);
-          M4.trs(mLocal, 0, -0.28, 0, elbowBend, 0, 0, 1, 1, 1);
+          M4.trs(mLocal, 0, -0.25, 0, elbowBend, 0, 0, 1, 1, 1);
           M4.multiply(mSub, mLimb, mLocal);
           drawPart(lArm, mSub);
         });
 
-        // Paha & Betis Kiri & Kanan
-        [[-0.11, 1], [0.11, -1]].forEach(([lx, dir]) => {
-          const hipAng = sit ? -1.15 : Math.sin(walkPhase) * 0.62 * gait * dir;
-          const kneeAng = sit ? 1.25 : Math.max(0, -Math.sin(walkPhase * dir) * 0.55 * gait);
-          M4.trs(mLocal, lx, 0, 0, hipAng, 0, 0, 1, 1, 1);
+        // Paha & Betis Kiri & Kanan (posisi kaki agak terbuka sedikit biar kokoh)
+        [[-0.115, 1], [0.115, -1]].forEach(([lx, dir]) => {
+          const phase = walkPhase + (dir > 0 ? 0 : Math.PI);   // kaki bergantian
+          const hipAng = sit ? -1.16 : mix(dir > 0 ? -0.03 : 0.03, Math.sin(phase) * (0.55 + 0.25 * run));
+          const kneeAng = sit ? 1.28 : mix(0.04, 0.08 + Math.max(0, -Math.cos(phase)) * (0.9 + 0.5 * run));
+          M4.trs(mLocal, lx, 0, 0, hipAng, lx < 0 ? -0.06 : 0.06, 0, 1, 1, 1);
           M4.multiply(mLimb, mRoot, mLocal);
-          drawPart(parts.thigh, mLimb);
-          M4.trs(mLocal, 0, -0.34, 0, kneeAng, 0, 0, 1, 1, 1);
+          if (!parts.longRobe) drawPart(parts.thigh, mLimb);
+          M4.trs(mLocal, 0, -0.36, 0, kneeAng, 0, 0, 1, 1, 1);
           M4.multiply(mSub, mLimb, mLocal);
           drawPart(parts.shin, mSub);
         });
@@ -676,6 +776,97 @@ window.Sirah = window.Sirah || {};
       const routeLen = p => p.reduce((u, a, k) => u + Math.hypot(p[(k + 1) % p.length][0] - a[0], p[(k + 1) % p.length][1] - a[1]), 0);
       const LEN1 = routeLen(CARAVAN_1), LEN2 = routeLen(CARAVAN_2);
 
+      /* ---------- Shadow map (hanya mode Normal) ---------- */
+      const SH_SIZE = 1024, SH_HALF = 28;
+      const lightView = M4.create(), lightProj = M4.create(), lightVP = M4.create();
+      let shadowTex = null, shadowFbo = null, shadowOn = false, inShadowPass = false;
+      (function initShadow() {
+        const hp = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT);
+        if (!hp || hp.precision === 0) return;
+        shadowTex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, shadowTex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, SH_SIZE, SH_SIZE, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        const rb = gl.createRenderbuffer();
+        gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
+        gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, SH_SIZE, SH_SIZE);
+        shadowFbo = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, shadowTex, 0);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rb);
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) shadowFbo = null;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+      })();
+
+      function shadowPass(th, isNormal) {
+        shadowOn = !!shadowFbo && isNormal && !th.isNight;
+        if (!shadowOn) return;
+
+        const s = th.sunDir, l = Math.hypot(s[0], s[1], s[2]) || 1;
+        const cx = player.x, cz = player.z, cy = player.y;
+        M4.lookAt(lightView, cx + s[0] / l * 90, cy + s[1] / l * 90, cz + s[2] / l * 90, cx, cy, cz, 0, 1, 0);
+        lightProj.fill(0);
+        lightProj[0] = 1 / SH_HALF; lightProj[5] = 1 / SH_HALF;
+        lightProj[10] = -2 / 150; lightProj[14] = -170 / 150; lightProj[15] = 1;
+        M4.multiply(lightVP, lightProj, lightView);
+        // kunci grid bayangan ke piksel peta bayangan agar tepinya tidak bergetar saat berjalan
+        const half = SH_SIZE / 2;
+        lightVP[12] = Math.round(lightVP[12] * half) / half;
+        lightVP[13] = Math.round(lightVP[13] * half) / half;
+
+        const clear = gl.getParameter(gl.COLOR_CLEAR_VALUE);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
+        gl.viewport(0, 0, SH_SIZE, SH_SIZE);
+        gl.clearColor(1, 1, 1, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        gl.enable(gl.DEPTH_TEST);
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+        gl.disable(gl.CULL_FACE);
+
+        inShadowPass = true;
+        gl.useProgram(worldProg);
+        gl.uniformMatrix4fv(uWorld.uVP, false, lightVP);
+        gl.uniform1f(uWorld.uTime, state.time);
+        gl.uniform1f(uWorld.uShadowPass, 1.0);
+
+        const near = (x, z) => Math.abs(x - cx) < SH_HALF + 8 && Math.abs(z - cz) < SH_HALF + 8;
+        drawMesh(staticWorld, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0);
+        for (let i = 0; i < palmList.length; i++) {
+          const p = palmList[i];
+          if (near(p.x, p.z)) drawMesh(palmMesh, p.x, p.y, p.z, 0, p.rot, 0, p.s, p.s, p.s, 1.0);
+        }
+        [[CARAVAN_1, LEN1, 0], [CARAVAN_2, LEN2, 0.45]].forEach(([pts, len, off]) => {
+          for (let k = 0; k < 3; k++) {
+            const c = sampleRoute(pts, (state.time * 2 / len + off - k * 4.5 / LEN1 + 1) % 1);
+            if (near(c.x, c.z)) drawCamelWithLegs(c.x, c.y, c.z, c.yaw, state.time * 5.1 + k * 1.4);
+          }
+        });
+        const gait = player.gait || 0;
+        if (state.mounted) {
+          drawCamelWithLegs(player.x, player.y, player.z, player.facing, player.walk, gait, 0, true);
+          drawHuman(state.outfit, player.x, player.y + 2.38 + Math.abs(Math.sin(player.walk)) * 0.07 * gait, player.z, player.facing, player.walk, gait, true, state.time);
+        } else {
+          if (near(mountCamel.x, mountCamel.z)) drawCamelWithLegs(mountCamel.x, mountCamel.y, mountCamel.z, mountCamel.yaw, 0, 0, 0);
+          drawHuman(state.outfit, player.x, player.y, player.z, player.facing, player.walk, gait, false, state.time);
+        }
+        for (let i = 0; i < MATERI.npcs.length; i++) {
+          const n = MATERI.npcs[i];
+          if (near(n.x, n.z)) drawHuman(n.outfit, n.x, getTerrainMeshY(n.x, n.z), n.z, Math.atan2(player.x - n.x, player.z - n.z), 0, 0, false, state.time + i * 1.7);
+        }
+
+        inShadowPass = false;
+        gl.uniform1f(uWorld.uShadowPass, 0.0);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.clearColor(clear[0], clear[1], clear[2], clear[3]);
+        gl.bindTexture(gl.TEXTURE_2D, shadowTex);
+      }
+
       function renderFrame() {
         const th = TIME_THEMES[state.timeIdx];
         const isNormal = state.quality === "normal";
@@ -683,6 +874,7 @@ window.Sirah = window.Sirah || {};
         const fdx = cam.tx - cam.x, fdz = cam.tz - cam.z;
         const fl = Math.hypot(fdx, fdz) || 1;
         const fnx = fdx / fl, fnz = fdz / fl;
+        shadowPass(th, isNormal);
 
         gl.viewport(0, 0, canvas.width, canvas.height);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -695,7 +887,6 @@ window.Sirah = window.Sirah || {};
         M4.lookAt(mView, cam.x, cam.y, cam.z, cam.tx, cam.ty, cam.tz, 0, 1, 0);
         M4.multiply(mVP, mProj, mView);
 
-        occluders.length = 0;
         // 1. Sky Pass
         mViewRot.set(mView); mViewRot[12] = mViewRot[13] = mViewRot[14] = 0;
         gl.depthMask(false); gl.disable(gl.BLEND);
@@ -722,6 +913,9 @@ window.Sirah = window.Sirah || {};
         gl.uniform1f(uWorld.uFogEnd, isNormal ? th.fogE : 148.0);
         gl.uniform1f(uWorld.uRich, isNormal ? 1.0 : 0.0);
         gl.uniform4fv(uWorld.uRoads, flatRoads);
+        gl.uniform1f(uWorld.uShadowOn, shadowOn ? 1.0 : 0.0);
+        gl.uniformMatrix4fv(uWorld.uLightVP, false, lightVP);
+        gl.uniform1i(uWorld.uShadowTex, 0);
 
         const hm = byId("gua_hira"), bm = byId("bani_saad"), hiraY = getTerrainMeshY(hm.x, hm.z) + 1.4;
         lightArr[0] = hm.x; lightArr[1] = hiraY; lightArr[2] = hm.z + 6.1; lightArr[3] = 2.6 + Math.sin(state.time * 6.5) * 0.3;
@@ -751,20 +945,21 @@ window.Sirah = window.Sirah || {};
         drawCar(CARAVAN_1, state.time * 2 / LEN1);
         if (isNormal) drawCar(CARAVAN_2, state.time * 2 / LEN2 + 0.45);
 
-        // Mountable Camel + Santri Player (GLB Three.js Overlay)
-        const glbReady = window.SirahChar && window.SirahChar.isReady();
-        const gPlayer = player.moving
+        // Mountable Camel + Santri Player (100% WebGL1 Procedural)
+        const gTarget = player.moving
           ? (state.mounted ? (Math.hypot(player.vx, player.vz) > 4 ? 1.3 : 1) : (Math.hypot(player.vx, player.vz) > 2.4 ? 1.25 : 0.85))
           : 0;
+        // transisi halus diam <-> jalan <-> lari
+        player.gait = (player.gait || 0) + (gTarget - (player.gait || 0)) * 0.14;
+        const gPlayer = player.gait;
 
-        const kneel = glbReady ? window.SirahChar.kneel() : 0;
         if (state.mounted) {
           mountCamel.x = player.x; mountCamel.z = player.z; mountCamel.y = player.y; mountCamel.yaw = player.facing;
-          drawCamelWithLegs(mountCamel.x, mountCamel.y, mountCamel.z, mountCamel.yaw, player.walk, gPlayer, kneel, true);
-          if (!glbReady) drawHuman(state.outfit, player.x, player.y + 2.38 + Math.abs(Math.sin(player.walk)) * 0.07 * gPlayer, player.z, player.facing, player.walk, gPlayer, true, state.time);
+          drawCamelWithLegs(mountCamel.x, mountCamel.y, mountCamel.z, mountCamel.yaw, player.walk, gPlayer, 0, true);
+          drawHuman(state.outfit, player.x, player.y + 2.38 + Math.abs(Math.sin(player.walk)) * 0.07 * gPlayer, player.z, player.facing, player.walk, gPlayer, true, state.time);
         } else {
-          if (isVisible(mountCamel.x, mountCamel.z, cullDist, fnx, fnz)) drawCamelWithLegs(mountCamel.x, mountCamel.y, mountCamel.z, mountCamel.yaw, 0, 0, kneel);
-          if (!glbReady) drawHuman(state.outfit, player.x, player.y, player.z, player.facing, player.walk, gPlayer, false, state.time);
+          if (isVisible(mountCamel.x, mountCamel.z, cullDist, fnx, fnz)) drawCamelWithLegs(mountCamel.x, mountCamel.y, mountCamel.z, mountCamel.yaw, 0, 0, 0);
+          drawHuman(state.outfit, player.x, player.y, player.z, player.facing, player.walk, gPlayer, false, state.time);
         }
 
         // Scrolls
@@ -794,10 +989,11 @@ window.Sirah = window.Sirah || {};
         gl.enableVertexAttribArray(uPart.aCorner); gl.vertexAttribPointer(uPart.aCorner, 2, gl.FLOAT, false, 0, 0);
 
         const sR = th.isNight ? 0.04 : 0.16, sG = th.isNight ? 0.06 : 0.10, sB = th.isNight ? 0.12 : 0.05;
-        const shMul = th.isNight ? 0.48 : (th.name === "Siang" ? 0.88 : 0.78);
+        const shMul = (th.isNight ? 0.48 : (th.name === "Siang" ? 0.88 : 0.78)) * (shadowOn ? 0.5 : 1.0);
         const shOX = -th.sunDir[0] * 0.18, shOZ = -th.sunDir[2] * 0.18;
 
-        for (let i = 0; i < STATIC_SHADOWS.length; i++) {
+        // bayangan tempel lama dimatikan bila shadow map aktif
+        for (let i = 0; !shadowOn && i < STATIC_SHADOWS.length; i++) {
           const sd = STATIC_SHADOWS[i];
           if (isVisible(sd[0], sd[2], cullDist, fnx, fnz)) {
             drawShadow(sd[0], sd[1], sd[2], sd[3], sd[4], sd[5], sd[6] * shMul, sd[7], sR, sG, sB);
@@ -817,13 +1013,11 @@ window.Sirah = window.Sirah || {};
             if (isVisible(c2.x, c2.z, cullDist, fnx, fnz)) drawShadow(c2.x + shOX, c2.y + 0.02, c2.z + shOZ, 1.08, 1.72, c2.yaw, 0.34 * shMul, 0.0, sR, sG, sB);
           }
         }
-        if (!glbReady) {
         if (state.mounted) {
           drawShadow(player.x + shOX, player.y + 0.05, player.z + shOZ, 1.08, 1.72, player.facing, 0.36 * shMul, 0.0, sR, sG, sB);
         } else {
           if (isVisible(mountCamel.x, mountCamel.z, cullDist, fnx, fnz)) drawShadow(mountCamel.x + shOX, mountCamel.y + 0.05, mountCamel.z + shOZ, 1.08, 1.72, mountCamel.yaw, 0.34 * shMul, 0.0, sR, sG, sB);
           drawShadow(player.x + shOX * 0.8, player.y + 0.05, player.z + shOZ * 0.8, 0.68, 1.0, player.facing, 0.34 * shMul, 0.0, sR, sG, sB);
-        }
         }
         for (let i = 0; i < state.scrolls.length; i++) {
           const s = state.scrolls[i];
@@ -834,7 +1028,7 @@ window.Sirah = window.Sirah || {};
         }
         for (let i = 0; i < MATERI.npcs.length; i++) {
           const n = MATERI.npcs[i];
-          if (!glbReady && isVisible(n.x, n.z, cullDist, fnx, fnz)) {
+          if (isVisible(n.x, n.z, cullDist, fnx, fnz)) {
             drawShadow(n.x + shOX * 0.8, getTerrainMeshY(n.x, n.z) + 0.02, n.z + shOZ * 0.8, 0.66, 1.0, 0, 0.32 * shMul, 0.0, sR, sG, sB);
           }
         }
@@ -861,24 +1055,6 @@ window.Sirah = window.Sirah || {};
         if (state.pin) {
           gl.useProgram(worldProg);
           drawMesh(units.beacon, state.pin.x, getTerrainMeshY(state.pin.x, state.pin.z), state.pin.z, 0, state.time, 0, 1, 1, 1, 0);
-        }
-
-        // Karakter digambar terakhir, setelah semua benda tercatat
-        if (window.SirahChar) {
-          window.SirahChar.sync({
-            cam,
-            occluders,
-            player,
-            mounted: state.mounted,
-            walkPhase: player.walk,
-            gait: gPlayer,
-            time: state.time,
-            isNight: th.isNight > 0.5,
-            visible: state.mode !== "start",
-            getGroundY: getTerrainMeshY,
-            sunDir: th.sunDir,
-            lowQuality: !isNormal
-          });
         }
 
         // Restore strict WebGL state
@@ -1979,15 +2155,21 @@ window.Sirah = window.Sirah || {};
          11. RESIZE, MAIN LOOP, CAMERA COLLISION RAY-MARCH & FPS COUNTER
          ===================================================================== */
       function resize() {
-        const capDpr = state.quality === "normal" ? 1.25 : 1.0;
-        const dpr = Math.min(window.devicePixelRatio || 1, capDpr);
+        const rawDpr = window.devicePixelRatio || 1;
+        const cores = navigator.hardwareConcurrency || 4;
+        const isMobile = window.innerWidth <= 900;
+        const capDpr = state.quality === "normal"
+          ? (cores >= 6 ? 1.5 : (isMobile ? 1.25 : 1.15))
+          : 1.0;
+        const dpr = Math.min(rawDpr, capDpr);
+        const uiDpr = Math.min(rawDpr, 2.0);
         canvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
         canvas.height = Math.max(1, Math.floor(window.innerHeight * dpr));
-        radarCanvas.width = Math.floor(78 * dpr); radarCanvas.height = Math.floor(78 * dpr);
+        radarCanvas.width = Math.floor(78 * uiDpr); radarCanvas.height = Math.floor(78 * uiDpr);
         const cr = compassCanvas.parentElement.getBoundingClientRect();
-        if (cr.width > 0) { compassCanvas.width = Math.floor(cr.width * dpr); compassCanvas.height = Math.floor(cr.height * dpr); }
+        if (cr.width > 0) { compassCanvas.width = Math.floor(cr.width * uiDpr); compassCanvas.height = Math.floor(cr.height * uiDpr); }
         const ar = atlasCanvas.parentElement.getBoundingClientRect();
-        if (ar.width > 0) { atlasCanvas.width = Math.floor(ar.width * dpr); atlasCanvas.height = Math.floor(ar.height * dpr); aCtx.setTransform(dpr, 0, 0, dpr, 0, 0); }
+        if (ar.width > 0) { atlasCanvas.width = Math.floor(ar.width * uiDpr); atlasCanvas.height = Math.floor(ar.height * uiDpr); aCtx.setTransform(uiDpr, 0, 0, uiDpr, 0, 0); }
       }
       window.addEventListener("resize", resize);
 
@@ -2086,7 +2268,6 @@ window.Sirah = window.Sirah || {};
           else { tvx = dx / d * speed; tvz = dz / d * speed; }
         }
 
-        if (window.SirahChar && window.SirahChar.busy()) { tvx = tvz = 0; player.vx = player.vz = 0; }
         player.vx = lerp(player.vx, tvx, Math.min(1, dt * 7.5));
         player.vz = lerp(player.vz, tvz, Math.min(1, dt * 7.5));
         const sp = Math.hypot(player.vx, player.vz);

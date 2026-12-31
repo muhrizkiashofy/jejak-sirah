@@ -41,6 +41,39 @@ window.Sirah = window.Sirah || {};
       /* =====================================================================
          1. TERRAIN & COLLIDER HELPERS
          ===================================================================== */
+      // Helper noise prosedural deterministik untuk kontur & gunung Hijaz
+      function _h2(ix, iz, seed) {
+        const s = Math.sin(ix * 127.1 + iz * 311.7 + (seed || 0) * 74.7) * 43758.5453123;
+        return s - Math.floor(s);
+      }
+      function _n2(x, z, seed) {
+        const ix = Math.floor(x), iz = Math.floor(z);
+        const fx = x - ix, fz = z - iz;
+        const ux = fx * fx * (3 - 2 * fx), uz = fz * fz * (3 - 2 * fz);
+        const a = _h2(ix, iz, seed), b = _h2(ix + 1, iz, seed);
+        const c = _h2(ix, iz + 1, seed), d = _h2(ix + 1, iz + 1, seed);
+        return (a * (1 - ux) + b * ux) * (1 - uz) + (c * (1 - ux) + d * ux) * uz;
+      }
+      function _fbm(x, z, seed, oct) {
+        let v = 0, a = 0.5, f = 1;
+        for (let i = 0; i < (oct || 4); i++) {
+          v += a * _n2(x * f, z * f, seed + i * 13.3);
+          f *= 2.04; a *= 0.5;
+        }
+        return v;
+      }
+      function _ridged(x, z, seed, oct) {
+        let v = 0, a = 0.55, f = 1, w = 1;
+        for (let i = 0; i < (oct || 4); i++) {
+          let n = 1.0 - Math.abs(_n2(x * f, z * f, seed + i * 19.7) * 2.0 - 1.0);
+          n = n * n * w;
+          w = Math.max(0.25, Math.min(1.0, n * 1.4));
+          v += n * a;
+          f *= 2.08; a *= 0.48;
+        }
+        return v;
+      }
+
       function getGroundY(x, z) {
         x += SHX; z += SHZ;
         const sd = seaDist(x, z);
@@ -48,16 +81,24 @@ window.Sirah = window.Sirah || {};
         let h =
           Math.sin(x * 0.040 + z * 0.020) * 1.05 +
           Math.cos(z * 0.038 - x * 0.016) * 0.95 +
-          Math.sin((x + z) * 0.085) * 0.22 + 0.35;
+          (_fbm(x * 0.045, z * 0.045, 7, 3) - 0.5) * 1.35 + 0.35;
         h = lerp(-1.25, Math.max(h, 0.15), smoothstep(-2, 14, sd));
 
         const bs = byId("bani_saad"), hi = byId("gua_hira"), ts = byId("gua_tsur");
         const dPool = Math.hypot(x - bs.x - 3, z - bs.z);
         if (dPool < 9.5) h = lerp(-0.55, h, smoothstep(4.0, 9.5, dPool));
         const dHira = Math.hypot(x - hi.x, z - hi.z);
-        if (dHira < 22) { const t = 1 - dHira / 22; h += t * t * (1.2 - 0.2 * t) * 10.6; }
+        if (dHira < 24) {
+          const t = Math.max(0, 1 - dHira / 24);
+          const ridge = _ridged(x * 0.11, z * 0.11, 11, 3);
+          h += Math.pow(t, 2.0) * (5.8 + ridge * 5.2);
+        }
         const dTsur = Math.hypot(x - ts.x, z - ts.z);
-        if (dTsur < 18) { const t = 1 - dTsur / 18; h += t * t * 6.8; }
+        if (dTsur < 20) {
+          const t = Math.max(0, 1 - dTsur / 20);
+          const ridge = _ridged(x * 0.12, z * 0.12, 23, 3);
+          h += Math.pow(t, 2.0) * (4.2 + ridge * 3.8);
+        }
         // Smooth flatten around monuments
         const mons = MATERI.monuments;
         for (let i = 0; i < mons.length; i++) {
@@ -142,19 +183,23 @@ window.Sirah = window.Sirah || {};
         constructor() { this.d = []; }
         v(px, py, pz, nx, ny, nz, c, mat) { this.d.push(px + SHX, py, pz + SHZ, nx, ny, nz, c[0], c[1], c[2], mat || 0); }
         tri(a, b, c, na, nb, nc, col, mat) {
+          // seragamkan arah muka agar garis tepi tidak menutupi warna (cyl & box terbalik)
+          const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+          if ((uy * vz - uz * vy) * (na[0] + nb[0] + nc[0]) + (uz * vx - ux * vz) * (na[1] + nb[1] + nc[1]) + (ux * vy - uy * vx) * (na[2] + nb[2] + nc[2]) < 0) { [b, c] = [c, b]; [nb, nc] = [nc, nb]; }
           this.v(a[0], a[1], a[2], na[0], na[1], na[2], col, mat);
           this.v(b[0], b[1], b[2], nb[0], nb[1], nb[2], col, mat);
           this.v(c[0], c[1], c[2], nc[0], nc[1], nc[2], col, mat);
         }
         quad(a, b, c, d, n, col, mat) { this.tri(a, b, c, n, n, n, col, mat); this.tri(a, c, d, n, n, n, col, mat); }
+        rquad(a, b, c, d, n, col, mat) { this.quad(d, c, b, a, n, col, mat); }
         box(cx, cy, cz, sx, sy, sz, col, mat) {
           const x0 = cx - sx * 0.5, x1 = cx + sx * 0.5, y0 = cy - sy * 0.5, y1 = cy + sy * 0.5, z0 = cz - sz * 0.5, z1 = cz + sz * 0.5;
-          this.quad([x0,y1,z0],[x1,y1,z0],[x1,y1,z1],[x0,y1,z1],[0,1,0],col,mat);
-          this.quad([x0,y0,z1],[x1,y0,z1],[x1,y0,z0],[x0,y0,z0],[0,-1,0],col,mat);
-          this.quad([x0,y0,z1],[x0,y1,z1],[x1,y1,z1],[x1,y0,z1],[0,0,1],col,mat);
-          this.quad([x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,z0],[0,0,-1],col,mat);
-          this.quad([x1,y0,z1],[x1,y1,z1],[x1,y1,z0],[x1,y0,z0],[1,0,0],col,mat);
-          this.quad([x0,y0,z0],[x0,y1,z0],[x0,y1,z1],[x0,y0,z1],[-1,0,0],col,mat);
+          this.rquad([x0,y1,z0],[x1,y1,z0],[x1,y1,z1],[x0,y1,z1],[0,1,0],col,mat);
+          this.rquad([x0,y0,z1],[x1,y0,z1],[x1,y0,z0],[x0,y0,z0],[0,-1,0],col,mat);
+          this.rquad([x0,y0,z1],[x0,y1,z1],[x1,y1,z1],[x1,y0,z1],[0,0,1],col,mat);
+          this.rquad([x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,z0],[0,0,-1],col,mat);
+          this.rquad([x1,y0,z1],[x1,y1,z1],[x1,y1,z0],[x1,y0,z0],[1,0,0],col,mat);
+          this.rquad([x0,y0,z0],[x0,y1,z0],[x0,y1,z1],[x0,y0,z1],[-1,0,0],col,mat);
         }
         ellipsoid(cx, cy, cz, rx, ry, rz, seg, ring, col, mat) {
           const nrm = n => { const l = Math.hypot(n[0], n[1], n[2]) || 1; return [n[0]/l, n[1]/l, n[2]/l]; };
@@ -176,8 +221,8 @@ window.Sirah = window.Sirah || {};
           for (let j = 0; j < seg; j++) {
             const a0 = (j / seg) * Math.PI * 2, a1 = ((j + 1) / seg) * Math.PI * 2;
             const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
-            this.tri([cx + rBot * c0, y0, cz + rBot * s0], [cx + rBot * c1, y0, cz + rBot * s1], [cx + rTop * c1, y0 + h, cz + rTop * s1], [c0, 0.2, s0], [c1, 0.2, s1], [c1, 0.2, s1], col, mat);
-            this.tri([cx + rBot * c0, y0, cz + rBot * s0], [cx + rTop * c1, y0 + h, cz + rTop * s1], [cx + rTop * c0, y0 + h, cz + rTop * s0], [c0, 0.2, s0], [c1, 0.2, s1], [c0, 0.2, s0], col, mat);
+            this.tri([cx + rBot * c0, y0, cz + rBot * s0], [cx + rTop * c1, y0 + h, cz + rTop * s1], [cx + rBot * c1, y0, cz + rBot * s1], [c0, 0.2, s0], [c1, 0.2, s1], [c1, 0.2, s1], col, mat);
+            this.tri([cx + rBot * c0, y0, cz + rBot * s0], [cx + rTop * c0, y0 + h, cz + rTop * s0], [cx + rTop * c1, y0 + h, cz + rTop * s1], [c0, 0.2, s0], [c0, 0.2, s0], [c1, 0.2, s1], col, mat);
           }
         }
         tube(a, b, r0, r1, col, mat) {
@@ -343,11 +388,11 @@ window.Sirah = window.Sirah || {};
         };
 
         // Halaman pasir & kerikil (tanpa lantai marmer putih & tanpa tiang obor)
-        mb.ellipsoid(-10, gy + 0.03, 32, 13.5, 0.05, 13.5, 16, 3, qSand, 0);
+        mb.ellipsoid(-10, gy + 0.04, 32, 13.5, 0.09, 13.5, 24, 3, qSand, 0);
         for (let i = 0; i < 14; i++) {
           const ang = i * 2.399 + 0.3, rad = 5.4 + (i % 4) * 1.9;
           const px = -10 + Math.cos(ang) * rad, pz = 32 + Math.sin(ang) * rad;
-          mb.ellipsoid(px, getGroundY(px, pz) + 0.05, pz, 0.22 + (i % 3) * 0.07, 0.07, 0.18 + (i % 2) * 0.08, 6, 3, qGravel, 0);
+          mb.ellipsoid(px, Math.max(getGroundY(px, pz), gy) + 0.11, pz, 0.22 + (i % 3) * 0.07, 0.07, 0.18 + (i % 2) * 0.08, 6, 3, qGravel, 0);
         }
 
         // Sudut Ka'bah diputar 45° menghadap mata angin (tinggi total 5.2)
@@ -457,14 +502,80 @@ window.Sirah = window.Sirah || {};
         ];
         houses.forEach(([hx, hz, sx, sy, sz, yaw, col], idx) => {
           const hy = getGroundY(hx, hz);
-          rotBox(hx, hy, hz, sx, sy, sz, yaw, col, 6.0);
-          rotBox(hx, hy + sy, hz, sx + 0.34, 0.24, sz + 0.34, yaw, adobeDark, 6.0);
+          rotBox(hx, hy, hz, sx, sy, sz, yaw, col, 8.0);                                    // dinding plester tanah liat
+          rotBox(hx, hy, hz, sx + 0.08, 0.62, sz + 0.08, yaw, [0.62, 0.50, 0.38], 6.0);     // pondasi batu
+          rotBox(hx, hy + sy, hz, sx + 0.34, 0.24, sz + 0.34, yaw, adobeDark, 8.0);
           // Pintu kayu menghadap ke arah Ka'bah
           const toX = -10 - hx, toZ = 32 - hz, tl = Math.hypot(toX, toZ) || 1;
           const dx = hx + (toX / tl) * (sz * 0.50 + 0.04);
           const dz = hz + (toZ / tl) * (sz * 0.50 + 0.04);
           rotBox(dx, hy, dz, idx === 0 ? 1.55 : 0.96, idx === 0 ? 2.15 : 1.72, 0.14, yaw, wood, 0);
+
+          // Atap pelepah / kanopi kayu sederhana di beberapa rumah
+          if (idx === 1 || idx === 3 || idx === 4 || idx === 6 || idx === 8) {
+            const nx = toX / tl, nz = toZ / tl;
+            const px = -nz, pz = nx;
+            const dOut = sz * 0.50 + 1.55;
+            const cx = hx + nx * dOut, cz = hz + nz * dOut;
+            const cy = getGroundY(cx, cz);
+            const palmRoof = [0.58, 0.45, 0.27];
+            mb.cyl(cx - px * 1.15, cy, cz - pz * 1.15, 0.055, 0.05, 1.95, 5, wood, 0);
+            mb.cyl(cx + px * 1.15, cy, cz + pz * 1.15, 0.055, 0.05, 1.95, 5, wood, 0);
+            rotBox(hx + nx * (sz * 0.50 + 0.85), hy + 1.92, hz + nz * (sz * 0.50 + 0.85), 2.55, 0.10, 1.65, yaw, palmRoof, 0);
+          }
         });
+
+        // Detail desa sekitar Ka'bah (gentong, peti, semak, batu, tenda kain)
+        const clayA = [0.68, 0.39, 0.23], clayB = [0.58, 0.34, 0.20];
+        const crateCol = [0.52, 0.35, 0.20], crateDark = [0.36, 0.23, 0.13];
+        const bushA = [0.36, 0.41, 0.23], bushB = [0.43, 0.46, 0.25];
+        const addJar = (x, z, s, c) => {
+          const jY = getGroundY(x, z);
+          mb.ellipsoid(x, jY + 0.38 * s, z, 0.26 * s, 0.38 * s, 0.26 * s, 7, 5, c, 0);
+          mb.cyl(x, jY + 0.66 * s, z, 0.12 * s, 0.15 * s, 0.18 * s, 7, c, 0);
+        };
+        const addCrate = (x, z, yaw, s) => {
+          const cY = getGroundY(x, z);
+          rotBox(x, cY, z, 0.72 * s, 0.60 * s, 0.56 * s, yaw, crateCol, 0);
+          rotBox(x, cY + 0.60 * s, z, 0.76 * s, 0.07 * s, 0.60 * s, yaw, crateDark, 0);
+        };
+        const addBush = (x, z, s) => {
+          const bY = getGroundY(x, z);
+          mb.ellipsoid(x, bY + 0.24 * s, z, 0.42 * s, 0.28 * s, 0.38 * s, 6, 4, bushA, 0);
+          mb.ellipsoid(x + 0.22 * s, bY + 0.18 * s, z - 0.16 * s, 0.30 * s, 0.22 * s, 0.28 * s, 6, 4, bushB, 0);
+        };
+        const addRock = (x, z, rx, ry, rz) => {
+          const rY = getGroundY(x, z);
+          mb.ellipsoid(x, rY + ry * 0.35, z, rx, ry, rz, 6, 4, qGravel, 6.0);
+        };
+
+        // Kelompok gentong & peti dekat dinding rumah
+        [[-20.2, 20.6, 1.05], [-19.4, 21.1, 0.80], [-14.2, 16.0, 0.95], [0.2, 15.8, 1.10],
+         [5.2, 25.2, 0.95], [6.4, 32.8, 1.00], [5.8, 33.4, 0.76], [0.8, 44.2, 1.05],
+         [-13.8, 48.2, 0.95], [-23.4, 42.4, 1.05], [-26.2, 33.2, 1.00], [-25.8, 26.8, 0.85]]
+          .forEach(([x, z, s], i) => addJar(x, z, s, i % 2 === 0 ? clayA : clayB));
+
+        [[-21.2, 21.8, 0.4, 1.0], [-14.8, 16.8, 1.1, 0.85], [4.6, 23.8, -0.6, 0.9],
+         [6.6, 36.2, 0.3, 1.0], [-18.2, 48.6, 0.8, 0.95], [-26.4, 29.6, 1.4, 0.9]]
+          .forEach(([x, z, yaw, s]) => addCrate(x, z, yaw, s));
+
+        // Tenda kain kecil di pinggir kampung
+        addTent(mb, -11.6, 15.2, 0.25);
+        addTent(mb, -23.0, 38.6, 1.15);
+
+        // Semak & batu gurun tipis di sekitar rumah
+        [[-18.8, 15.4, 1.0], [-6.8, 14.4, 0.9], [4.6, 19.6, 1.1], [8.8, 29.2, 0.95],
+         [6.6, 41.2, 1.05], [-6.4, 49.4, 0.9], [-21.4, 47.6, 1.1], [-28.8, 37.8, 0.95],
+         [-26.0, 21.2, 1.0]]
+          .forEach(([x, z, s]) => addBush(x, z, s));
+
+        [[-12.6, 19.2, 0.52, 0.28, 0.42], [2.4, 20.8, 0.46, 0.25, 0.38], [5.8, 29.4, 0.56, 0.30, 0.44],
+         [-2.8, 46.2, 0.50, 0.26, 0.40], [-20.4, 37.4, 0.44, 0.22, 0.36], [-24.6, 23.0, 0.58, 0.32, 0.46]]
+          .forEach(([x, z, rx, ry, rz]) => addRock(x, z, rx, ry, rz));
+
+        // Properti tambahan di sisi timur & selatan halaman
+        addProps(mb, -1.6, 39.2);
+        addProps(mb, -16.8, 24.4);
         SHX = byId("maulid").x - OLD.maulid[0]; SHZ = byId("maulid").z - OLD.maulid[1];
 
         // 2. Maulid Nabi (Rumah Bani Hasyim: 12, 42)
@@ -512,13 +623,93 @@ window.Sirah = window.Sirah || {};
         mb.ellipsoid(-4, gy + 3.5, -69.4, 0.26, 0.32, 0.26, 6, 4, flame, 2.0);
         SHX = byId("gua_hira").x - OLD.gua_hira[0]; SHZ = byId("gua_hira").z - OLD.gua_hira[1];
 
-        // 6. Gua Hira (Jabal Nur: 56, -18)
+        // Helper geometri prosedural gunung & batu Jazirah Arab (ridged noise + strata + flat normals)
+        const _facet = (a, b, c, col, mat) => {
+          const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+          const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+          let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+          const l = Math.hypot(nx, ny, nz) || 1;
+          nx /= l; ny /= l; nz /= l;
+          if (ny < -0.15) { nx = -nx; ny = -ny; nz = -nz; }
+          const n = [nx, ny, nz];
+          mb.tri(a, b, c, n, n, n, col, mat);
+        };
+        const addProcMountain = (cx, cz, rx, rz, height, seg, seed, pal, caveZ) => {
+          const base = getGroundY(cx, cz);
+          const pts = [];
+          for (let iz = 0; iz <= seg; iz++) {
+            const row = [];
+            for (let ix = 0; ix <= seg; ix++) {
+              const u = (ix / seg) * 2 - 1, v = (iz / seg) * 2 - 1;
+              const wx = u * rx, wz = v * rz;
+              const px = cx + wx, pz = cz + wz;
+              const g = getGroundY(px, pz);
+              const d = Math.hypot(u, v);
+              const edge = Math.max(0, 1 - d);
+              // Domain warping agar punggung gunung bercabang alami
+              const qx = _fbm(px * 0.08 + seed, pz * 0.08, seed + 1.7, 3) - 0.5;
+              const qz = _fbm(px * 0.08, pz * 0.08 + seed, seed + 5.3, 3) - 0.5;
+              const r1 = _ridged((px + qx * 5.2) * 0.11, (pz + qz * 5.2) * 0.11, seed + 9.1, 4);
+              const r2 = _fbm(px * 0.24, pz * 0.24, seed + 17.5, 3);
+              // Profil kaki gunung landai + punggung bercabang + puncak tajam granit Hijaz
+              const peak = Math.pow(edge, 2.6) * (0.28 + r1 * 0.62);
+              const spine = Math.pow(edge, 1.35) * (0.36 + r1 * 0.72 + (r2 - 0.5) * 0.20);
+              let h = height * (spine * 0.72 + peak * 0.58);
+              const strata = Math.sin(h * 1.35 + r2 * 2.4) * 0.24 * edge * (1.0 - edge * 0.65);
+              h = Math.max(0, h + strata);
+              // Lekukan celah mulut gua di satu sisi jika ditentukan
+              if (caveZ) {
+                const cd = Math.hypot(wx, wz - caveZ * rz * 0.42);
+                if (cd < 3.0) h *= smoothstep(1.2, 3.0, cd) * 0.85 + 0.15;
+              }
+              const y = edge <= 0.02 ? g - 0.15 : lerp(g - 0.10, base + h, smoothstep(0.02, 0.22, edge));
+              row.push([px, y, pz, h / Math.max(1, height)]);
+            }
+            pts.push(row);
+          }
+          for (let iz = 0; iz < seg; iz++) for (let ix = 0; ix < seg; ix++) {
+            const p00 = pts[iz][ix], p10 = pts[iz][ix + 1], p01 = pts[iz + 1][ix], p11 = pts[iz + 1][ix + 1];
+            const paint = (a, b, c) => {
+              const th = (a[3] + b[3] + c[3]) / 3;
+              const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+              const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+              const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+              const slope = 1 - Math.abs(ny) / (Math.hypot(nx, ny, nz) || 1);
+              let col = th < 0.26 ? pal[0] : (slope > 0.56 || th > 0.72 ? pal[2] : pal[1]);
+              const j = 0.91 + _h2(a[0] * 0.7, a[2] * 0.7, seed) * 0.18;
+              col = [Math.min(1, col[0] * j), Math.min(1, col[1] * j), Math.min(1, col[2] * j)];
+              _facet(a, b, c, col, 0);
+            };
+            paint(p00, p01, p11);
+            paint(p00, p11, p10);
+          }
+        };
+        const addProcRock = (cx, cz, rx, ry, rz, seed, baseCol) => {
+          const gyR = getGroundY(cx, cz), ring = 5, seg = 7;
+          const pt = (i, j) => {
+            const t = (i / ring) * Math.PI, p = (j / seg) * Math.PI * 2;
+            const st = Math.sin(t), ct = Math.cos(t), cp = Math.cos(p), sp = Math.sin(p);
+            const n = _ridged(st * cp * 1.4 + seed, st * sp * 1.4 + ct * 1.1, seed, 3);
+            const s = 0.68 + n * 0.52;
+            const y = Math.max(-0.22, ct * ry * s + ry * 0.26);
+            return [cx + st * cp * rx * s, gyR + y, cz + st * sp * rz * s];
+          };
+          for (let i = 0; i < ring; i++) for (let j = 0; j < seg; j++) {
+            const a = pt(i, j), b = pt(i, j + 1), c = pt(i + 1, j + 1), d = pt(i + 1, j);
+            const jv = 0.86 + _h2(i * 3.1 + j, seed, 2.3) * 0.28;
+            const col = [Math.min(1, baseCol[0] * jv), Math.min(1, baseCol[1] * jv), Math.min(1, baseCol[2] * jv)];
+            if (i > 0) _facet(a, b, c, col, 0);
+            if (i < ring - 1) _facet(a, c, d, col, 0);
+          }
+        };
+
+        // 6. Gua Hira (Jabal Nur: 56, -18) — granit tonalit bergerigi berstrata
         gy = getGroundY(56, -18);
-        [[0,-1.4,0,7.0,3.2,6.2,rockDark],[-3.8,0.2,1.8,4.0,2.8,3.6,rockMid],[3.8,0.4,1.6,4.2,2.9,3.8,rockDark],[0,3.2,-1.6,4.8,2.6,3.8,rockMid],[0,4.8,-0.6,3.4,1.8,2.8,rockDark]].forEach(([ox,oy,oz,rx,ry,rz,c]) => {
-          mb.ellipsoid(56 + ox, gy + oy, -18 + oz, rx, ry, rz, 9, 5, c, 0);
-        });
-        mb.ellipsoid(56, gy + 1.5, -13.2, 1.35, 1.6, 1.2, 8, 5, [0.06, 0.04, 0.04], 0);
-        mb.ellipsoid(56, gy + 1.15, -11.9, 0.30, 0.36, 0.30, 7, 4, flame, 2.0);
+        addProcMountain(56, -18, 13.5, 11.8, 12.6, 16, 11.3, [[0.56, 0.45, 0.34], rockMid, [0.31, 0.25, 0.21]], 1);
+        addProcRock(52.2, -13.4, 2.4, 2.2, 2.1, 41.2, rockDark);
+        addProcRock(59.8, -13.8, 2.6, 2.5, 2.2, 47.9, rockMid);
+        mb.box(56, gy + 1.45, -13.4, 2.2, 2.4, 1.5, [0.05, 0.04, 0.04], 0);
+        mb.ellipsoid(56, gy + 1.05, -12.1, 0.26, 0.32, 0.26, 6, 4, flame, 2.0);
         SHX = byId("darul_arqam").x - OLD.darul_arqam[0]; SHZ = byId("darul_arqam").z - OLD.darul_arqam[1];
 
         // 7. Darul Arqam (-36, 46)
@@ -531,19 +722,84 @@ window.Sirah = window.Sirah || {};
         addProps(mb, -39.5, 49.2);
         SHX = byId("gua_tsur").x - OLD.gua_tsur[0]; SHZ = byId("gua_tsur").z - OLD.gua_tsur[1];
 
-        // 8. Gua Tsur (-16, 82)
+        // 8. Gua Tsur (-16, 82) — tebing granit kemerahan bercelah tajam
         gy = getGroundY(-16, 82);
-        mb.ellipsoid(-18.2, gy + 0.9, 82, 3.9, 4.0, 3.5, 9, 5, rockRed, 0);
-        mb.ellipsoid(-13.8, gy + 1.1, 81.6, 3.7, 4.4, 3.4, 9, 5, rockDark, 0);
-        mb.ellipsoid(-16.0, gy + 3.1, 81.8, 3.0, 1.7, 3.0, 8, 5, rockRed, 0);
-        mb.ellipsoid(-16.0, gy + 0.85, 80.2, 0.26, 0.30, 0.26, 6, 4, flame, 2.0);
+        addProcMountain(-16, 82, 11.4, 10.2, 10.4, 15, 29.7, [[0.58, 0.42, 0.31], rockRed, [0.33, 0.23, 0.19]], -1);
+        addProcRock(-18.6, 80.2, 2.2, 2.1, 1.9, 53.1, rockRed);
+        addProcRock(-13.4, 80.0, 2.1, 2.4, 2.0, 61.4, rockDark);
+        mb.box(-16.0, gy + 1.25, 79.4, 1.8, 2.0, 1.3, [0.05, 0.04, 0.04], 0);
+        mb.ellipsoid(-16.0, gy + 0.85, 78.4, 0.24, 0.28, 0.24, 6, 4, flame, 2.0);
 
         SHX = SHZ = 0;
-        const scatter = (c, n, spread, rx, ry, col) => { for (let i = 0; i < n; i++) { const a = i * 2.4, d = 16 + spread * Math.sqrt((i + 1) / n), x = c.x + Math.cos(a) * d, z = c.z + Math.sin(a) * d; if (seaDist(x, z) > 8) mb.ellipsoid(x, getGroundY(x, z), z, rx, ry, rx * 0.7, 7, 4, col, 0); } };
-        scatter(byId("uhud"), 9, 14, 2.4, 1.8, [0.27, 0.22, 0.20]);
-        scatter(byId("kabah"), 14, 60, 2.6, 2.0, [0.33, 0.26, 0.22]);
-        scatter(at(24.6, 45), 18, 70, 1.6, 1.0, [0.50, 0.40, 0.31]);
-        scatter(at(19.5, 50), 22, 90, 9.0, 2.2, [0.80, 0.43, 0.26]);
+        // Helper sebaran klaster gurun tidak teratur (batu besar, kerikil, & semak kering)
+        const addScrub = (x, z, s, seed) => {
+          const gyS = getGroundY(x, z);
+          const dryA = [0.43, 0.40, 0.24], dryB = [0.52, 0.45, 0.27];
+          const k = 3 + Math.floor(_h2(x, z, seed) * 3);
+          for (let i = 0; i < k; i++) {
+            const a = _h2(i * 3.1, seed, x) * Math.PI * 2;
+            const r = _h2(seed, i * 2.7, z) * 0.34 * s;
+            const rx = (0.18 + _h2(x + i, z, seed) * 0.20) * s;
+            const ry = (0.14 + _h2(z, x + i, seed + 4) * 0.18) * s;
+            mb.ellipsoid(x + Math.cos(a) * r, gyS + ry * 0.52, z + Math.sin(a) * r, rx, ry, rx * 0.85, 5, 4, i % 2 === 0 ? dryA : dryB, 0);
+          }
+        };
+        const isClearOfMonuments = (x, z, pad) => {
+          const mons = MATERI.monuments;
+          for (let i = 0; i < mons.length; i++) {
+            const m = mons[i];
+            if (Math.hypot(x - m.x, z - m.z) < (m.r || 10) + pad) return false;
+          }
+          return true;
+        };
+        const scatter = (c, n, spread, rx, ry, col, seedBase) => {
+          const sb = seedBase || (rx * 13.7 + n);
+          for (let i = 0; i < n; i++) {
+            const ang = _h2(i * 5.3, sb, 1.1) * Math.PI * 2;
+            const dist = 14 + spread * Math.pow(_h2(sb, i * 7.1, 2.3), 0.72);
+            const cx = c.x + Math.cos(ang) * dist, cz = c.z + Math.sin(ang) * dist;
+            if (seaDist(cx, cz) <= 10 || !isClearOfMonuments(cx, cz, 5)) continue;
+            // Batu utama dalam klaster
+            const sc = 0.65 + _h2(i, sb, 3.7) * 0.85;
+            addProcRock(cx, cz, rx * sc, ry * sc, rx * sc * (0.62 + _h2(sb, i, 4.9) * 0.42), sb + i * 7.3, col);
+            // 2-3 batu pendamping kecil & lempeng agar berkelompok alami
+            const sub = 2 + Math.floor(_h2(cx, cz, sb) * 2);
+            for (let j = 0; j < sub; j++) {
+              const sa = _h2(i + j * 4.1, sb, 6.2) * Math.PI * 2;
+              const sd = (1.1 + _h2(sb, j * 3.3, i) * 2.8) * Math.max(0.8, rx * 0.55);
+              const px = cx + Math.cos(sa) * sd, pz = cz + Math.sin(sa) * sd;
+              const ps = 0.24 + _h2(px, pz, sb + j) * 0.36;
+              if (seaDist(px, pz) > 8) addProcRock(px, pz, rx * ps, ry * ps * 0.72, rx * ps * 0.85, sb + i * 11 + j * 3.9, col);
+            }
+            // Semak gurun kering di dekat bayangan batu
+            if (_h2(cz, cx, sb + 9.1) > 0.28) {
+              const ba = _h2(sb, cx, 8.4) * Math.PI * 2;
+              const bd = 1.0 + _h2(cx, sb, 2.9) * 2.2;
+              addScrub(cx + Math.cos(ba) * bd, cz + Math.sin(ba) * bd, 0.75 + _h2(i, cz, sb) * 0.75, sb + i * 2.1);
+            }
+          }
+        };
+        const scatterScrub = (c, n, minR, maxR, seedBase) => {
+          for (let i = 0; i < n; i++) {
+            const ang = _h2(i * 3.7, seedBase, 5.1) * Math.PI * 2;
+            const dist = minR + (maxR - minR) * Math.sqrt(_h2(seedBase, i * 6.3, 9.2));
+            const x = c.x + Math.cos(ang) * dist, z = c.z + Math.sin(ang) * dist;
+            if (seaDist(x, z) > 8 && isClearOfMonuments(x, z, 2)) {
+              addScrub(x, z, 0.7 + _h2(x, z, seedBase) * 0.85, seedBase + i * 1.9);
+            }
+          }
+        };
+        scatter(byId("uhud"), 14, 24, 2.8, 2.1, [0.46, 0.35, 0.27], 11);
+        scatter(byId("kabah"), 28, 72, 2.2, 1.5, [0.58, 0.46, 0.34], 27);
+        scatterScrub(byId("kabah"), 46, 16, 68, 43);
+        scatter(byId("gua_hira"), 16, 36, 2.4, 1.7, [0.54, 0.42, 0.31], 61);
+        scatterScrub(byId("gua_hira"), 24, 12, 42, 77);
+        scatter(byId("gua_tsur"), 14, 34, 2.1, 1.4, [0.56, 0.39, 0.29], 93);
+        scatterScrub(byId("gua_tsur"), 22, 10, 40, 109);
+        scatter(byId("darul_arqam"), 16, 38, 1.9, 1.3, [0.56, 0.44, 0.33], 117);
+        scatterScrub(byId("darul_arqam"), 28, 11, 42, 127);
+        scatter(at(24.6, 45), 22, 75, 1.9, 1.2, [0.58, 0.47, 0.35], 131);
+        scatter(at(19.5, 50), 22, 90, 8.5, 2.3, [0.76, 0.46, 0.29], 157);
         MATERI.roads.forEach(([ax, az, bx, bz]) => {
           const len = Math.hypot(bx - ax, bz - az), n = Math.ceil(len / 4), px = -(bz - az) / len, pz = (bx - ax) / len;
           const at = (t, o) => { const x = ax + (bx - ax) * t + px * o, z = az + (bz - az) * t + pz * o; return [x, Math.max(getTerrainMeshY(x, z), -0.25) + 0.04, z]; };
@@ -551,7 +807,7 @@ window.Sirah = window.Sirah || {};
         });
         MATERI.monuments.filter(m => m.shape).forEach(m => {
           const y = getGroundY(m.x, m.z), x = m.x, z = m.z;
-          if (m.shape === "h") [[-4, 4.5, rockDark], [3, 6, rockMid], [7, 3, rockDark]].forEach(([o, h, c]) => mb.ellipsoid(x + o, y, z - 5, 4, h, 3.5, 8, 5, c, 0));
+          if (m.shape === "h") addProcMountain(x + 1, z - 5, 11.5, 8.8, 8.2, 13, x * 0.37 + z * 0.19, [[0.56, 0.45, 0.34], rockMid, rockDark], 0);
           else if (m.shape === "s") [-6, 0, 6].forEach((o, i) => { mb.box(x + o, y + 3 + i % 2, z - 4, 4.6, 6 + 2 * (i % 2), 3.4, rockRed, 6.0); mb.box(x + o, y + 1.4, z - 2.25, 1.3, 2.6, 0.2, black, 0); });
           else if (m.shape === "t") [0, 1, 2].forEach(i => mb.box(x, y + 0.5 + i, z - 4 - i * 2, 12 - i * 2, 1, 3, ochre, 6.0));
           else { mb.box(x, y + 1.6, z - 4, 6, 3.2, 4.6, adobe, 6.0); mb.box(x, y + 3.35, z - 4, 6.4, 0.3, 5, adobeDark, 6.0); }
@@ -661,92 +917,285 @@ window.Sirah = window.Sirah || {};
       const actorParts = {};
       function getOutfitParts(id) {
         if (actorParts[id]) return actorParts[id];
-        const o = MATERI.outfits.find(x => x.id === id) || MATERI.outfits[0];
-        const skin = [0.88, 0.71, 0.56];
-        const blush = [0.91, 0.58, 0.54];
-        const eyeCol = [0.09, 0.07, 0.07];
-        const shine = [0.98, 0.97, 0.95];
-        const shoe = [0.24, 0.16, 0.12];
-        const robeBot = o.id === "ustadz" || o.id === "musafir" || o.id === "malam";
+        let o = MATERI.outfits.find(x => x.id === id) || MATERI.outfits[0];
+        // Busana musafir: jubah krem, luaran zaitun gelap, sorban krem hangat, selempang & tongkat
+        const rihlah = o.id === "salaf";
+        const cream = [0.85, 0.78, 0.66], teal = [0.16, 0.27, 0.22], trim = [0.58, 0.46, 0.29];
+        const orange = [0.82, 0.74, 0.60], orangeD = [0.62, 0.52, 0.38], red = [0.48, 0.22, 0.16], leather = [0.33, 0.20, 0.12];
+        if (rihlah) o = Object.assign({}, o, { top: cream, bot: cream, sash: red, prop: "staff", hat: "surban", hatCol: orange });
+        const skin = [0.80, 0.62, 0.47];
+        const skinDark = [0.68, 0.50, 0.37];
+        const hairCol = [0.14, 0.11, 0.09];
+        const eyeCol = [0.09, 0.07, 0.06];
+        const shoe = [0.22, 0.14, 0.10];
+        const sole = [0.13, 0.09, 0.07];
+        const beltLeather = [0.30, 0.19, 0.11];
+        const robeBot = rihlah || o.id === "ustadz" || o.id === "musafir" || o.id === "malam";
+        const hasBeard = o.id === "ustadz" || o.id === "musafir" || o.id === "salaf" || o.id === "malam";
 
-        // 1. BADAN (origin y=0 di pinggul; dunia y=0.74 -> bahu 1.22 [+0.48], leher 1.32 [+0.58])
+        // 1. BADAN STYLIZED BERLEKUK (bukan tabung lurus; origin y=0 di pinggul; dunia y=0.78)
         const bodyMb = new MB();
-        bodyMb.ellipsoid(0, 0.03, 0, 0.24, 0.14, 0.19, 10, 6, o.bot, 0);
-        bodyMb.ellipsoid(0, 0.30, 0, 0.25, 0.27, 0.20, 10, 7, o.top, 0);
+        const accentCol = o.sash || [0.84, 0.62, 0.26];
+        const cuffCol = o.sash || [0.76, 0.56, 0.28];
+        if (false) {
+        // Pinggul ramping & berisi
+        bodyMb.ellipsoid(0, 0.01, 0, 0.185, 0.105, 0.13, 12, 6, o.bot, 0);
+        // Pinggang sedikit mengecil lalu melebar ke dada (V-shape natural)
+        bodyMb.cyl(0, 0.04, 0, 0.16, 0.225, 0.22, 14, o.top, 0);
+        bodyMb.ellipsoid(0, 0.30, 0.01, 0.235, 0.145, 0.145, 14, 7, o.top, 0);
+        // Bahu melengkung turun (bukan kotak rata)
+        bodyMb.ellipsoid(0, 0.41, 0, 0.245, 0.095, 0.125, 14, 6, o.top, 0);
+        // Kerah berlapis rapi
+        bodyMb.ellipsoid(0, 0.475, 0.005, 0.125, 0.042, 0.115, 12, 5, accentCol, 0);
+        bodyMb.box(0, 0.38, 0.145, 0.068, 0.14, 0.03, accentCol, 0);
+        // Bagian bawah tunik / jubah (meruncing lembut ke luar, bukan tabung kaku)
         if (robeBot) {
-          bodyMb.cyl(0, -0.30, 0, 0.31, 0.23, 0.44, 12, o.top, 0);
-          bodyMb.ellipsoid(0, -0.30, 0, 0.31, 0.04, 0.29, 12, 4, o.top, 0);
+          bodyMb.cyl(0, -0.44, 0, 0.275, 0.175, 0.48, 14, o.top, 0);
+          bodyMb.ellipsoid(0, -0.44, 0, 0.275, 0.035, 0.225, 14, 4, accentCol, 0);
         } else {
-          bodyMb.cyl(0, -0.22, 0, 0.27, 0.22, 0.36, 12, o.top, 0);
-          bodyMb.ellipsoid(0, -0.22, 0, 0.27, 0.04, 0.25, 12, 4, o.top, 0);
+          bodyMb.cyl(0, -0.22, 0, 0.225, 0.17, 0.28, 14, o.top, 0);
+          bodyMb.ellipsoid(0, -0.22, 0, 0.225, 0.032, 0.175, 14, 4, o.top, 0);
         }
+        // Sabuk kulit & gesper depan
+        bodyMb.ellipsoid(0, 0.04, 0, 0.188, 0.038, 0.138, 12, 5, beltLeather, 0);
+        bodyMb.box(0, 0.04, 0.138, 0.072, 0.062, 0.032, [0.88, 0.70, 0.30], 1.0);
         if (o.sash) {
-          bodyMb.box(-0.11, 0.22, 0.17, 0.085, 0.50, 0.06, o.sash, 0);
-          bodyMb.box(0.11, 0.22, 0.17, 0.085, 0.50, 0.06, o.sash, 0);
-          bodyMb.cyl(0, 0.05, 0, 0.255, 0.255, 0.07, 10, o.sash, 0);
+          bodyMb.box(-0.12, 0.25, 0.125, 0.072, 0.38, 0.042, o.sash, 0);
+          bodyMb.box(0.12, 0.25, 0.125, 0.072, 0.38, 0.042, o.sash, 0);
+          bodyMb.box(0, 0.43, -0.115, 0.31, 0.072, 0.052, o.sash, 0);
         }
+        }
+        const longRobe = !!robeBot, yEnd = longRobe ? -0.62 : -0.24;
+        if (!rihlah) {
+          bodyMb.cyl(0, 0.00, 0, 0.182, 0.182, 0.07, 18, beltLeather, 0);
+          bodyMb.box(0, 0.035, 0.142, 0.07, 0.06, 0.03, [0.88, 0.70, 0.30], 1.0);
+          bodyMb.ellipsoid(0, 0.47, 0.005, 0.11, 0.035, 0.10, 12, 5, accentCol, 0);
+          if (o.sash) [-0.09, 0.09].forEach(x => bodyMb.tube([x, 0.42, 0.11], [x, 0.07, 0.15], 0.028, 0.028, o.sash, 0));
+          else bodyMb.box(0, 0.36, 0.14, 0.05, 0.13, 0.02, accentCol, 0);
+        }
+        // Tas ransel / selempang kulit
         if (o.prop === "bag") {
-          bodyMb.box(0.24, -0.02, -0.06, 0.14, 0.18, 0.20, [0.42, 0.27, 0.16], 0);
-          bodyMb.box(0.24, 0.05, -0.06, 0.15, 0.05, 0.21, [0.62, 0.42, 0.24], 0);
-          bodyMb.tube([-0.14, 0.50, 0.02], [0.22, 0.06, 0.02], 0.028, 0.028, [0.36, 0.22, 0.13], 0);
+          bodyMb.box(0.0, 0.24, -0.175, 0.25, 0.31, 0.135, [0.54, 0.31, 0.17], 0);
+          bodyMb.box(0.0, 0.36, -0.175, 0.265, 0.075, 0.15, [0.74, 0.44, 0.22], 0);
+          bodyMb.tube([-0.14, 0.44, 0.04], [-0.14, 0.08, -0.11], 0.024, 0.024, beltLeather, 0);
+          bodyMb.tube([0.14, 0.44, 0.04], [0.14, 0.08, -0.11], 0.024, 0.024, beltLeather, 0);
         }
-        bodyMb.cyl(0, 0.51, 0, 0.09, 0.085, 0.10, 8, skin, 0);
+        if (rihlah) {
+          // Jubah panjang, sabuk kain, selempang bahu-punggung, tas kulit & gulungan
+          bodyMb.cyl(0, 0.00, 0, 0.185, 0.185, 0.085, 18, red, 0);
+          bodyMb.box(0.20, -0.12, 0.10, 0.12, 0.16, 0.10, leather, 0);
+          bodyMb.box(0.20, -0.06, 0.155, 0.125, 0.05, 0.02, [0.46, 0.28, 0.14], 0);
+          // Selempang diagonal (tampak depan & belakang)
+          bodyMb.tube([-0.18, 0.44, 0.09], [0.17, -0.02, 0.16], 0.036, 0.032, red, 0);
+          bodyMb.tube([-0.18, 0.44, -0.07], [0.17, -0.02, -0.16], 0.036, 0.032, red, 0);
+          bodyMb.tube([-0.14, 0.02, 0.19], [-0.05, 0.13, 0.20], 0.028, 0.028, [0.92, 0.86, 0.72], 0);
+          // Kerah bahu & lipatan luaran belakang agar siluet proporsional
+          bodyMb.ellipsoid(0, 0.42, -0.02, 0.275, 0.09, 0.18, 16, 8, teal, 0);
+          bodyMb.ellipsoid(0, 0.37, -0.175, 0.16, 0.13, 0.075, 12, 6, teal, 0);
+          bodyMb.tube([-0.16, 0.45, 0.10], [0, 0.31, 0.18], 0.024, 0.024, trim, 0);
+          bodyMb.tube([0.16, 0.45, 0.10], [0, 0.31, 0.18], 0.024, 0.024, trim, 0);
+        }
+        // Leher ramping proporsional
+        bodyMb.cyl(0, 0.47, 0, 0.068, 0.064, 0.11, 10, skin, 0);
 
-        // 2. KEPALA (origin y=0 di sendi leher; diameter ~0.74)
+        // 2. KEPALA STYLIZED + RAMBUT (tidak botak seperti telur pakai kaleng)
         const headMb = new MB();
-        headMb.ellipsoid(0, 0.34, 0, 0.37, 0.35, 0.34, 14, 9, skin, 0);
-        headMb.ellipsoid(-0.36, 0.33, -0.02, 0.05, 0.07, 0.045, 7, 4, skin, 0);
-        headMb.ellipsoid(0.36, 0.33, -0.02, 0.05, 0.07, 0.045, 7, 4, skin, 0);
+        const sclera = [0.97, 0.96, 0.94];
+        const shine = [1.0, 1.0, 1.0];
+        headMb.ellipsoid(0, 0.225, 0, 0.195, 0.210, 0.192, 16, 10, skin, 0);
+        headMb.ellipsoid(0, 0.145, 0.020, 0.158, 0.125, 0.156, 14, 7, skin, 0);
+        // Rambut sisi & belakang di bawah penutup kepala
+        headMb.ellipsoid(0, 0.275, -0.055, 0.222, 0.155, 0.19, 14, 7, hairCol, 0);
+        headMb.ellipsoid(-0.205, 0.26, -0.02, 0.048, 0.085, 0.095, 8, 5, hairCol, 0);
+        headMb.ellipsoid(0.205, 0.26, -0.02, 0.048, 0.085, 0.095, 8, 5, hairCol, 0);
+        // Telinga
+        headMb.ellipsoid(-0.215, 0.215, -0.01, 0.036, 0.055, 0.035, 8, 5, skinDark, 0);
+        headMb.ellipsoid(0.215, 0.215, -0.01, 0.036, 0.055, 0.035, 8, 5, skinDark, 0);
+        // Hidung mungil rapi
+        headMb.ellipsoid(0, 0.19, 0.208, 0.024, 0.028, 0.026, 8, 5, skinDark, 0);
+        // Mata ekspresif tidak menonjol keluar
         [-1, 1].forEach(k => {
-          headMb.ellipsoid(k * 0.13, 0.35, 0.305, 0.062, 0.076, 0.032, 8, 5, eyeCol, 1.0);
-          headMb.ellipsoid(k * 0.112, 0.378, 0.332, 0.022, 0.024, 0.015, 6, 4, shine, 2.0);
-          headMb.ellipsoid(k * 0.20, 0.26, 0.29, 0.058, 0.034, 0.020, 7, 4, blush, 0);
+          headMb.ellipsoid(k * 0.078, 0.238, 0.184, 0.042, 0.048, 0.022, 10, 6, sclera, 0);
+          headMb.ellipsoid(k * 0.076, 0.236, 0.199, 0.028, 0.036, 0.015, 9, 5, eyeCol, 1.0);
+          headMb.ellipsoid(k * 0.062, 0.250, 0.214, 0.013, 0.015, 0.008, 6, 4, shine, 2.0);
+          headMb.box(k * 0.078, 0.308, 0.192, 0.068, 0.016, 0.018, hairCol, 0);
         });
-        headMb.tube([-0.065, 0.235, 0.325], [0, 0.21, 0.335], 0.014, 0.014, [0.46, 0.22, 0.18], 0);
-        headMb.tube([0, 0.21, 0.335], [0.065, 0.235, 0.325], 0.014, 0.014, [0.46, 0.22, 0.18], 0);
-        if (o.hat === "imamah") {
-          headMb.ellipsoid(0, 0.56, -0.01, 0.40, 0.19, 0.37, 14, 7, o.hatCol, 0);
-          headMb.cyl(0, 0.46, 0, 0.385, 0.395, 0.11, 14, o.hatCol, 0);
+        // Rona pipi
+        [-1, 1].forEach(k => headMb.ellipsoid(k * 0.128, 0.160, 0.164, 0.033, 0.019, 0.012, 8, 4, [0.90, 0.48, 0.40], 0));
+        // Senyum hangat
+        headMb.tube([-0.038, 0.128, 0.192], [0.0, 0.115, 0.202], 0.009, 0.009, [0.46, 0.22, 0.17], 0);
+        headMb.tube([0.0, 0.115, 0.202], [0.038, 0.128, 0.192], 0.009, 0.009, [0.46, 0.22, 0.17], 0);
+        if (rihlah) {
+          headMb.ellipsoid(0, 0.085, 0.085, 0.155, 0.075, 0.120, 14, 7, hairCol, 0);
+          [-1, 1].forEach(k => {
+            headMb.tube([k * 0.195, 0.22, 0.05], [k * 0.11, 0.09, 0.15], 0.028, 0.045, hairCol, 0);
+            headMb.tube([0, 0.156, 0.212], [k * 0.07, 0.140, 0.198], 0.016, 0.010, hairCol, 0);
+          });
+          headMb.ellipsoid(0, 0.118, 0.202, 0.048, 0.017, 0.012, 10, 5, [1, 0.97, 0.92], 0);
+        }
+        if (o.id === "ustadz" || o.id === "musafir") {
+          headMb.ellipsoid(0, 0.095, 0.128, 0.132, 0.060, 0.088, 12, 6, hairCol, 0);
+        }
+        // Penutup kepala membulat proporsional + ekor sorban di belakang
+        if (o.hat === "surban") {
+          headMb.ellipsoid(0, 0.375, -0.015, 0.238, 0.138, 0.232, 20, 10, orange, 0);
+          [[0.315, -0.035, 0.04], [0.36, 0.045, -0.045], [0.415, -0.035, 0.02]].forEach(([y, a, b], i) => {
+            const r = [0.232, 0.234, 0.192][i];
+            for (let j = 0; j < 12; j++) {
+              const P = t => { const u = t / 12 * Math.PI * 2; return [Math.sin(u) * r, y + Math.sin(u) * a + Math.cos(u) * b, Math.cos(u) * r - 0.015]; };
+              headMb.tube(P(j), P(j + 1), 0.024, 0.024, i === 1 ? orangeD : orange, 0);
+            }
+          });
+          // Ekor sorban menjuntai rapi di belakang agar tampak bagus dari kamera 3rd-person
+          headMb.tube([0.08, 0.33, -0.22], [0.11, 0.14, -0.245], 0.042, 0.036, orange, 0);
+          headMb.tube([0.11, 0.14, -0.245], [0.12, -0.04, -0.24], 0.036, 0.028, orangeD, 0);
+        } else if (o.hat === "imamah") {
+          headMb.ellipsoid(0, 0.38, -0.01, 0.252, 0.125, 0.246, 16, 8, o.hatCol, 0);
+          headMb.cyl(0, 0.315, -0.008, 0.242, 0.250, 0.075, 16, o.hatCol, 0);
+          headMb.box(0.135, 0.21, -0.21, 0.095, 0.23, 0.04, o.hatCol, 0);
         } else if (o.hat === "kufiyah") {
-          headMb.ellipsoid(0, 0.52, -0.04, 0.39, 0.24, 0.36, 12, 7, o.hatCol, 0);
-          headMb.cyl(0, 0.58, 0, 0.34, 0.34, 0.075, 12, [0.10, 0.09, 0.09], 0);
+          headMb.ellipsoid(0, 0.37, -0.02, 0.245, 0.135, 0.242, 14, 7, o.hatCol, 0);
+          headMb.box(0, 0.15, -0.19, 0.39, 0.36, 0.06, o.hatCol, 0);
+          headMb.box(-0.205, 0.17, -0.02, 0.045, 0.27, 0.22, o.hatCol, 0);
+          headMb.box(0.205, 0.17, -0.02, 0.045, 0.27, 0.22, o.hatCol, 0);
+          headMb.cyl(0, 0.405, -0.012, 0.224, 0.224, 0.044, 14, [0.10, 0.09, 0.09], 0);
         } else {
-          headMb.cyl(0, 0.50, 0, 0.345, 0.325, 0.17, 14, o.hatCol, 0);
-          headMb.ellipsoid(0, 0.67, 0, 0.325, 0.055, 0.30, 14, 5, o.hatCol, 0);
+          headMb.ellipsoid(0, 0.385, -0.008, 0.226, 0.105, 0.222, 14, 7, o.hatCol, 0);
+          headMb.cyl(0, 0.325, -0.008, 0.222, 0.215, 0.075, 14, o.hatCol, 0);
         }
 
-        // 3. LENGAN ATAS (origin di bahu, panjang 0.28 ke -y)
+        // 3. LENGAN ATAS (origin di bahu, panjang 0.25 ke -y)
         const uArmMb = new MB();
-        uArmMb.tube([0, 0, 0], [0, -0.28, 0], 0.088, 0.078, o.top, 0);
+        uArmMb.ellipsoid(0, -0.01, 0, 0.076, 0.078, 0.076, 10, 6, o.top, 0);
+        uArmMb.tube([0, -0.01, 0], [0, -0.25, 0], 0.082, 0.070, o.top, 0);
 
-        // 4. LENGAN BAWAH + TANGAN (origin di siku, panjang 0.24 ke -y)
+        // 4. LENGAN BAWAH + MANSET + TANGAN BERJEMPOL (origin di siku, panjang 0.24 ke -y)
         const buildLowerArm = (side) => {
           const mb = new MB();
-          mb.tube([0, 0, 0], [0, -0.20, 0], 0.076, 0.066, o.top, 0);
-          mb.ellipsoid(0, -0.24, 0, 0.078, 0.078, 0.078, 8, 5, skin, 0);
+          const tDir = side === "L" ? 1 : -1;
+          mb.tube([0, 0, 0], [0, -0.195, 0], 0.070, 0.064, o.top, 0);
+          mb.cyl(0, -0.22, 0, 0.054, 0.058, 0.038, 10, cuffCol, 0);
+          mb.ellipsoid(0, -0.262, 0.008, 0.062, 0.068, 0.052, 9, 6, skin, 0);
+          mb.ellipsoid(tDir * 0.036, -0.248, 0.022, 0.018, 0.028, 0.018, 6, 4, skin, 0);
           if (side === "R" && o.prop === "staff") {
-            mb.cyl(0.05, -0.96, 0.04, 0.028, 0.032, 1.56, 6, [0.42, 0.26, 0.14], 0);
+            mb.cyl(0.042, -0.82, 0.038, 0.020, 0.026, 1.66, 7, [0.40, 0.25, 0.14], 0);
           }
           if (side === "L" && o.prop === "book") {
-            mb.box(0, -0.25, 0.10, 0.18, 0.23, 0.06, [0.85, 0.68, 0.28], 1.0);
+            mb.box(0, -0.25, 0.10, 0.18, 0.23, 0.06, [0.82, 0.64, 0.26], 1.0);
           }
           if (side === "R" && o.prop === "lantern") {
-            mb.cyl(0, -0.34, 0.05, 0.02, 0.02, 0.12, 6, [0.30, 0.22, 0.14], 0);
-            mb.ellipsoid(0, -0.44, 0.05, 0.085, 0.115, 0.085, 7, 5, [1.0, 0.80, 0.36], 2.0);
+            mb.cyl(0, -0.34, 0.045, 0.016, 0.016, 0.11, 6, [0.28, 0.20, 0.12], 0);
+            mb.ellipsoid(0, -0.44, 0.045, 0.082, 0.105, 0.082, 8, 5, [1.0, 0.80, 0.36], 2.0);
           }
           return mb.build();
         };
 
-        // 5. PAHA (origin di pinggul, panjang 0.34 ke -y)
+        // 5. PAHA MERUNCING (origin di pinggul, panjang 0.36 ke -y)
         const thighMb = new MB();
-        thighMb.tube([0, 0, 0], [0, -0.34, 0], 0.095, 0.082, o.bot, 0);
+        thighMb.tube([0, 0, 0], [0, -0.36, 0], 0.102, 0.088, o.bot, 0);
 
-        // 6. BETIS + SEPATU (origin di lutut, panjang 0.32 ke -y; bawah sepatu tepat di -0.40)
+        // 6. BETIS MERUNCING + SEPATU/SANDAL KOKOH (origin di lutut, panjang 0.36 ke -y; sol bawah di -0.42)
         const shinMb = new MB();
-        shinMb.tube([0, 0, 0], [0, -0.32, 0], 0.082, 0.072, o.bot, 0);
-        shinMb.ellipsoid(0, -0.32, 0.06, 0.095, 0.08, 0.145, 9, 6, shoe, 0);
+        shinMb.ellipsoid(0, -0.06, -0.012, 0.074, 0.09, 0.074, 10, 5, o.bot, 0);
+        shinMb.tube([0, 0, 0], [0, -0.33, 0], 0.088, 0.072, o.bot, 0);
+        shinMb.ellipsoid(0, -0.365, 0.055, 0.096, 0.066, 0.150, 10, 6, shoe, 0);
+        shinMb.box(0, -0.402, 0.058, 0.180, 0.036, 0.285, sole, 0);
+
+        // Kain lentur: jubah, jubah luar, dan lengan dibentuk ulang tiap frame
+        const frames = new Map();
+        const cloth = (p) => {
+          const mb = new MB();
+          const norm = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+          // permukaan halus: f(u, v) -> titik; normal dihitung dari turunannya
+          const surf = (nu, nv, f, col, flip) => {
+            const G = [];
+            for (let i = 0; i <= nu; i++) { G.push([]); for (let j = 0; j <= nv; j++) G[i].push(f(i / nu, j / nv)); }
+            const closed = Math.hypot(G[0][1][0] - G[nu][1][0], G[0][1][1] - G[nu][1][1], G[0][1][2] - G[nu][1][2]) < 0.001;
+            const N = G.map((row, i) => row.map((_, j) => {
+              const a = G[i < nu ? i + 1 : closed ? 1 : nu][j], b = G[i > 0 ? i - 1 : closed ? nu - 1 : 0][j];
+              const c = row[Math.min(nv, j + 1)], d = row[Math.max(0, j - 1)];
+              const x = [a[0] - b[0], a[1] - b[1], a[2] - b[2]], y = [c[0] - d[0], c[1] - d[1], c[2] - d[2]];
+              const n = norm([x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]]);
+              return flip ? [-n[0], -n[1], -n[2]] : n;
+            }));
+            for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+              mb.tri(G[i][j], G[i + 1][j], G[i + 1][j + 1], N[i][j], N[i + 1][j], N[i + 1][j + 1], col, 0);
+              mb.tri(G[i][j], G[i + 1][j + 1], G[i][j + 1], N[i][j], N[i + 1][j + 1], N[i][j + 1], col, 0);
+            }
+          };
+          const curve = (t, pts) => { // Catmull-Rom
+            t = Math.max(0, Math.min(1, t));
+            const n = pts.length - 1, i = Math.min(n - 1, Math.floor(t * n)), x = t * n - i;
+            const a = pts[Math.max(0, i - 1)], b = pts[i], c = pts[i + 1], d = pts[Math.min(n, i + 2)];
+            return b.map((v, k) => 0.5 * (2 * v + (c[k] - a[k]) * x + (2 * a[k] - 5 * v + 4 * c[k] - d[k]) * x * x + (3 * v - a[k] - 3 * c[k] + d[k]) * x * x * x));
+          };
+          // profil badan: [y, lebar, tebal] dari bahu ke ujung jubah
+          const prof = [[0.48, 0.07, 0.065], [0.40, 0.21, 0.12], [0.22, 0.19, 0.14], [0.02, 0.165, 0.12], ...(longRobe ? [[-0.25, 0.215, 0.165], [-0.62, 0.27, 0.21]] : [[-0.12, 0.19, 0.145], [-0.24, 0.21, 0.16]])];
+          const robe = (u, v) => {
+            const th = u * Math.PI * 2, [y, rx, rz] = curve(v, prof);
+            const h = clamp01(y / yEnd), fold = 1 + h * 0.09 * Math.sin(th * 9);
+            const w = 0.5 + 0.5 * Math.sin(th), leg = p.legL + (p.legR - p.legL) * w;
+            const front = Math.cos(th), push = front > 0 ? Math.max(0, leg) : Math.min(0, leg);
+            return [Math.sin(th) * rx * fold, y, front * rz * fold + push * h * h * Math.abs(front) * (longRobe ? 1 : 0.6)];
+          };
+          surf(18, 10, robe, o.top, true);
+          if (rihlah) for (const [inset, col, v0, flip] of [[0, teal, 0, true], [0.012, teal, 0, false], [-0.004, trim, 0.92, true]]) {
+            surf(14, 8, (u, v) => {
+              const t = v0 + (1 - v0) * v, th = Math.PI * (0.45 + 1.1 * u);
+              const [y, rx, rz] = curve(t, [[0.47, 0.11, 0.09], [0.40, 0.29, 0.17], [0.12, 0.28, 0.20], [-0.22, 0.33, 0.25], [-0.52, 0.39, 0.30]]);
+              const fold = 1 + t * 0.10 * Math.sin(u * 28), fly = t * t * (0.05 * p.k + 0.24 * p.run + Math.sin(p.time * 7 - t * 4 + u * 5) * 0.045 * p.k);
+              return [Math.sin(th) * (rx * fold - inset), y + fly * 0.35, Math.cos(th) * (rz * fold - inset) - fly];
+            }, col, flip);
+          }
+          [-1, 1].forEach(side => {
+            const a = side < 0 ? p.armL : p.armR, bend = p.bend;
+            const S = [side * 0.17, 0.39, 0], E = [side * 0.29, 0.39 - 0.23 * Math.cos(a), -0.23 * Math.sin(a)];
+            const H = [side * 0.31, E[1] - 0.22 * Math.cos(a + bend), E[2] - 0.22 * Math.sin(a + bend)];
+            const sleeve = (u, v) => {
+              const c = curve(v, [S, E, H]), c2 = curve(Math.min(1, v + 0.02), [S, E, H]), c1 = curve(Math.max(0, v - 0.02), [S, E, H]);
+              const d = norm([c2[0] - c1[0], c2[1] - c1[1], c2[2] - c1[2]]);
+              const e = norm([-d[1], d[0], 0]), g = [d[1] * e[2] - d[2] * e[1], d[2] * e[0] - d[0] * e[2], d[0] * e[1] - d[1] * e[0]];
+              const th = u * Math.PI * 2, r = 0.068 + 0.012 * v + Math.sin(th * 5 + v * 9) * 0.004;
+              return c.map((x, i) => x + (e[i] * Math.cos(th) + g[i] * Math.sin(th)) * r);
+            };
+            surf(8, 8, sleeve, o.top, false);
+            const d = norm([H[0] - E[0], H[1] - E[1], H[2] - E[2]]);
+            mb.ellipsoid(S[0], S[1] - 0.01, 0, 0.075, 0.06, 0.07, 12, 6, o.top, 0);
+            mb.ellipsoid(H[0], H[1], H[2], 0.074, 0.028, 0.074, 10, 4, cuffCol, 0);
+            if (side > 0 && o.prop === "staff") {
+              mb.cyl(H[0] + 0.04, -0.78, H[2] + 0.04, 0.018, 0.024, 1.68, 8, [0.36, 0.22, 0.13], 0);
+              mb.ellipsoid(H[0] + 0.04, 0.90, H[2] + 0.04, 0.030, 0.034, 0.030, 8, 5, [0.48, 0.30, 0.17], 0);
+            }
+            if (side < 0 && o.prop === "book") mb.box(H[0], H[1], H[2] + 0.10, 0.18, 0.23, 0.06, [0.82, 0.64, 0.26], 1.0);
+            if (side > 0 && o.prop === "lantern") {
+              mb.cyl(H[0], H[1] - 0.14, H[2] + 0.04, 0.016, 0.016, 0.11, 6, [0.28, 0.20, 0.12], 0);
+              mb.ellipsoid(H[0], H[1] - 0.22, H[2] + 0.04, 0.082, 0.105, 0.082, 8, 5, [1.0, 0.80, 0.36], 2.0);
+            }
+            mb.ellipsoid(H[0] + d[0] * 0.035, H[1] + d[1] * 0.035, H[2] + d[2] * 0.035, 0.045, 0.06, 0.04, 10, 6, skin, 0);
+          });
+          const mesh = { buf: gl.createBuffer(), count: mb.d.length / 10, cast: false };
+          gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buf);
+          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(mb.d), gl.STATIC_DRAW);
+          return mesh;
+        };
+        const pose = q => {
+          const k = q.sit ? 0 : Math.round(q.k * 2) / 2, run = k < 1 ? 0 : Math.round(q.run * 2) / 2;
+          const step = k ? ((Math.round(q.phase / (Math.PI * 2) * 24) % 24) + 24) % 24 : 0;
+          const key = q.sit ? "sit" : k + "/" + run + "/" + step;
+          let mesh = frames.get(key);
+          if (!mesh) {
+            const ph = step / 24 * Math.PI * 2, st = Math.sin(ph);
+            const arm = d => q.sit ? -0.48 : -0.06 * (1 - k) + st * (0.55 + 0.35 * run) * d * k;
+            const leg = d => q.sit ? 0.3 : Math.sin(ph + (d > 0 ? 0 : Math.PI)) * (0.55 + 0.25 * run) * 0.45 * k;
+            mesh = cloth({ k, run, time: ph / 7, armL: arm(1), armR: arm(-1), bend: q.sit ? -0.6 : -0.22 - 0.8 * run - 0.25 * k, legL: leg(1), legR: leg(-1) });
+            frames.set(key, mesh);
+          }
+          return mesh;
+        };
+        const clamp01 = v => Math.max(0, Math.min(1, v));
 
         actorParts[id] = {
+          cloth: pose, longRobe,
           body: bodyMb.build(),
           head: headMb.build(),
           uArm: uArmMb.build(),
